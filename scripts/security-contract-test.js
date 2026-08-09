@@ -157,6 +157,14 @@ const {
 } = require(
   '../middleware/idempotencia-pedidos'
 );
+const {
+  QUESADILLA_EXTRA_PRICE,
+  buildStoredChoice,
+  isQuesadillaProduct,
+  parseStoredChoice,
+  productGuisadoChoices,
+  resolveExtraChoice
+} = require('../lib/order-items');
 
 assert.strictEqual(
   stableStringify({
@@ -258,6 +266,113 @@ includes(dailyFolios, 'pedidos_folios_diarios',
   'Debe existir un contador de folios por fecha');
 includes(dailyFolios, 'America/Mexico_City',
   'El reinicio diario debe usar Ciudad de México');
+
+assert.strictEqual(
+  isQuesadillaProduct({ name: '  Quesadíllas de guisado ', category: 'Antojitos' }),
+  true,
+  'La detección de quesadillas debe tolerar mayúsculas, tildes y espacios'
+);
+
+assert.strictEqual(
+  isQuesadillaProduct({ name: 'Taco de cecina', category: 'Tacos' }),
+  false,
+  'El extra no debe aplicar a productos que no sean quesadillas'
+);
+
+const quesadillaProduct = {
+  name: 'Quesadilla',
+  category: 'Antojitos',
+  choices: ['Frita', 'Comal'],
+  options: [
+    { id: 'tinga', name: 'Tinga', price: 35 },
+    { id: 'chicharron', name: 'Chicharrón prensado', price: 35 }
+  ]
+};
+const choices = quesadillaProduct.choices;
+const guisados = productGuisadoChoices(quesadillaProduct);
+
+assert.deepStrictEqual(
+  guisados,
+  ['Tinga', 'Chicharrón prensado'],
+  'Los guisados reales de quesadilla deben salir de product.options, no de Frita/Comal'
+);
+
+assert.deepStrictEqual(
+  choices,
+  ['Frita', 'Comal'],
+  'Frita/Comal se conservan como preparación principal, no como guisados extra'
+);
+
+const extra = resolveExtraChoice({
+  product: quesadillaProduct,
+  allowedChoices: choices,
+  allowedExtraChoices: guisados,
+  requestedExtraChoice: 'Chicharrón prensado'
+});
+
+assert.strictEqual(extra.unitExtra, QUESADILLA_EXTRA_PRICE,
+  'Una quesadilla con guisado extra debe sumar exactamente $5 por unidad');
+assert.strictEqual((35 + extra.unitExtra) * 2, 80,
+  'Dos quesadillas con extra deben sumar $10 adicionales');
+assert.strictEqual((35 + extra.unitExtra) * 5, 200,
+  'Cinco quesadillas con extra deben sumar $25 adicionales');
+
+assert.throws(
+  () => resolveExtraChoice({
+    product: quesadillaProduct,
+    allowedChoices: choices,
+    allowedExtraChoices: guisados,
+    requestedExtraChoice: 'Frita'
+  }),
+  /guisado extra/,
+  'Frita/Comal no deben aceptarse como guisado extra'
+);
+
+assert.throws(
+  () => resolveExtraChoice({
+    product: quesadillaProduct,
+    allowedChoices: choices,
+    allowedExtraChoices: guisados,
+    requestedExtraChoice: 'Precio inventado'
+  }),
+  /guisado extra/,
+  'Un extraChoice inventado debe rechazarse en backend de Personal'
+);
+
+assert.deepStrictEqual(
+  resolveExtraChoice({
+    product: { name: 'Taco', category: 'Tacos' },
+    allowedChoices: choices,
+    allowedExtraChoices: guisados,
+    requestedExtraChoice: 'Chicharrón prensado'
+  }),
+  { extraChoice: '', unitExtra: 0 },
+  'Un producto que no es quesadilla no puede recibir el +$5'
+);
+
+assert.deepStrictEqual(
+  parseStoredChoice(
+    buildStoredChoice('Tinga', 'Chicharrón prensado', 'sin cebolla')
+  ),
+  {
+    choice: 'Tinga',
+    extraChoice: 'Chicharrón prensado',
+    notes: 'sin cebolla'
+  },
+  'La representación de Cocina debe conservar guisado principal, extra y nota'
+);
+
+const publicRoute = read('routes/pedidos.js');
+includes(publicRoute, 'await normalizeProductos',
+  'Pedidos públicos deben normalizar y recalcular productos antes de guardar');
+includes(publicRoute, 'resolveExtraChoice',
+  'Pedidos públicos deben resolver extraChoice desde catálogo, no desde precio final del navegador');
+
+const personalRoute = read('routes/correcciones-personal.js');
+includes(personalRoute, 'motivo.length < 5',
+  'Correcciones desde Personal deben conservar el motivo obligatorio original');
+includes(personalRoute, 'Escribe un motivo de al menos 5 caracteres',
+  'Correcciones desde Personal deben conservar el mensaje original de motivo mínimo');
 includes(kitchenRoute, ") <> 'Listo'",
   'Cocina no debe listar pedidos Listo');
 includes(kitchenClient, "state === 'Listo'",

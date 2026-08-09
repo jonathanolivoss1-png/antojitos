@@ -5,6 +5,11 @@ const express = require('express');
 const crypto = require('crypto');
 const pgPool = require('../postgres');
 const { broadcastAdminEvent } = require('../realtime/events');
+const {
+  buildStoredChoice,
+  productGuisadoChoices,
+  resolveExtraChoice
+} = require('../lib/order-items');
 
 const router = express.Router();
 const PRODUCTS_KEY = 'site_products_v1';
@@ -51,17 +56,11 @@ function normalizeIncomingItems(value) {
       productId: sanitizeText(item?.productId || '', 90),
       optionId: sanitizeText(item?.optionId || '', 90),
       choice: sanitizeText(item?.choice || '', 80),
+      extraChoice: sanitizeText(item?.extraChoice || '', 80),
       notes: sanitizeText(item?.notes || '', 160),
       qty: Math.min(99, Math.max(1, Math.floor(Number(item?.qty || 1))))
     }))
     .filter(item => item.productId && item.optionId);
-}
-
-function buildStoredChoice(choice, notes) {
-  const parts = [];
-  if (choice) parts.push(choice);
-  if (notes) parts.push(`Nota: ${notes}`);
-  return parts.join(' · ').slice(0, 240);
 }
 
 async function readConfigJson(key) {
@@ -117,7 +116,7 @@ async function resolveOrderItems(incoming) {
         price: roundMoney(option.price),
         productId: `promo::${sanitizeText(promotion.id, 80)}`,
         optionId: sanitizeText(option.id, 80),
-        choice: buildStoredChoice('', item.notes)
+        choice: buildStoredChoice('', '', item.notes)
       });
       continue;
     }
@@ -145,16 +144,23 @@ async function resolveOrderItems(incoming) {
     const selectedChoice = allowedChoices.includes(item.choice)
       ? item.choice
       : '';
+    const extra = resolveExtraChoice({
+      product,
+      allowedChoices,
+      allowedExtraChoices: productGuisadoChoices(product),
+      requestedExtraChoice: item.extraChoice
+    });
 
     resolved.push({
       qty: item.qty,
       name:
         `${sanitizeText(product.name, 120)} - ` +
         `${sanitizeText(option.name, 100)}`,
-      price: roundMoney(option.price),
+      price: roundMoney(Number(option.price) + extra.unitExtra),
       productId: sanitizeText(product.id, 80),
       optionId: sanitizeText(option.id, 80),
-      choice: buildStoredChoice(selectedChoice, item.notes)
+      choice: buildStoredChoice(selectedChoice, extra.extraChoice, item.notes),
+      extraChoice: extra.extraChoice
     });
   }
 

@@ -403,6 +403,34 @@
       font-weight: 900;
     }
 
+    .extra-choice-panel {
+      display: grid;
+      gap: 8px;
+      margin: 10px 0;
+      padding: 10px;
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      background: white;
+    }
+
+    .extra-choice-toggle {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 900;
+      color: var(--brown);
+    }
+
+    .extra-choice-toggle input {
+      width: 20px;
+      height: 20px;
+      accent-color: var(--green);
+    }
+
+    .item-flow-actions {
+      grid-template-columns: 1fr 1fr;
+    }
+
     .empty {
       grid-column: 1 / -1;
       padding: 28px 16px;
@@ -742,7 +770,6 @@
         <button id="cancelCorrectionModeBtn" type="button">Cancelar corrección</button>
       </section>
 
-
       <div class="search-wrap">
         <input class="search-input" id="catalogSearchInput" type="search" placeholder="Buscar producto o promoción" autocomplete="off" />
       </div>
@@ -793,13 +820,27 @@
         <select id="itemChoiceSelect"></select>
       </div>
 
+      <div class="extra-choice-panel hidden" id="extraChoicePanel">
+        <label class="extra-choice-toggle">
+          <input id="itemExtraChoiceToggle" type="checkbox" />
+          <span>¿Agregar guisado extra? +$5</span>
+        </label>
+        <div class="field hidden" id="extraChoiceField">
+          <label for="itemExtraChoiceSelect">Guisado extra</label>
+          <select id="itemExtraChoiceSelect"></select>
+        </div>
+      </div>
+
       <div class="stepper">
         <button id="itemQtyMinusBtn" type="button">−</button>
         <strong id="itemQtyLabel">1</strong>
         <button id="itemQtyPlusBtn" type="button">+</button>
       </div>
 
-      <button class="primary" id="addSelectedItemBtn" type="button" style="width:100%;">Agregar a la orden</button>
+      <div class="sheet-actions item-flow-actions">
+        <button class="ghost" id="addAndContinueItemBtn" type="button">Agregar y seguir seleccionando</button>
+        <button class="primary" id="addSelectedItemBtn" type="button" style="width:100%;">Agregar a la orden</button>
+      </div>
     </section>
   </div>
 

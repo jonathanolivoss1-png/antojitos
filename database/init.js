@@ -654,7 +654,7 @@ async function initDatabase() {
     const isProduction =
       process.env.NODE_ENV === 'production';
 
-    const existing = db.prepare(`
+    let existing = db.prepare(`
       SELECT id, password
       FROM usuarios
       WHERE usuario = ?
@@ -671,13 +671,23 @@ async function initDatabase() {
 
       const hash = bcrypt.hashSync(initialPassword, 10);
 
-      db.prepare(`
-        INSERT INTO usuarios (usuario, password)
+      const insertResult = db.prepare(`
+        INSERT OR IGNORE INTO usuarios (usuario, password)
         VALUES (?, ?)
       `).run(adminUser, hash);
 
-      console.log('Usuario admin local creado.');
-    } else if (resetAdminPassword) {
+      if (insertResult.changes) {
+        console.log('Usuario admin local creado.');
+      } else {
+        existing = db.prepare(`
+          SELECT id, password
+          FROM usuarios
+          WHERE usuario = ?
+        `).get(adminUser);
+      }
+    }
+
+    if (existing && resetAdminPassword) {
       if (!configuredAdminPassword) {
         throw new Error(
           'RESET_ADMIN_PASSWORD_ON_START requiere ADMIN_PASSWORD'

@@ -9,6 +9,11 @@ const pgPool = require('../postgres');
 const db = require('../database/db');
 const { requireAuth } = require('../middleware/auth');
 const { broadcastAdminEvent } = require('../realtime/events');
+const {
+  buildStoredChoice,
+  productGuisadoChoices,
+  resolveExtraChoice
+} = require('../lib/order-items');
 
 const router = express.Router();
 const usePostgres = Boolean(pgPool);
@@ -545,6 +550,12 @@ function normalizeIncomingItems(value) {
             80
           ),
 
+        extraChoice:
+          sanitizeText(
+            item?.extraChoice,
+            80
+          ),
+
         notes:
           sanitizeText(
             item?.notes,
@@ -559,20 +570,6 @@ function normalizeIncomingItems(value) {
         item.productId &&
         item.optionId
     );
-}
-
-function buildStoredChoice(choice, notes) {
-  const parts = [];
-
-  if (choice) {
-    parts.push(choice);
-  }
-
-  if (notes) {
-    parts.push(`Nota: ${notes}`);
-  }
-
-  return parts.join(' · ').slice(0, 200);
 }
 
 async function resolveOrderItems(incoming) {
@@ -663,6 +660,7 @@ async function resolveOrderItems(incoming) {
         choice:
           buildStoredChoice(
             '',
+            '',
             item.notes
           )
       });
@@ -715,6 +713,22 @@ async function resolveOrderItems(incoming) {
         ? item.choice
         : '';
 
+    const extra =
+      resolveExtraChoice({
+        product,
+        allowedChoices,
+        allowedExtraChoices:
+          productGuisadoChoices(product),
+        requestedExtraChoice:
+          item.extraChoice
+      });
+
+    const unitPrice =
+      roundMoney(
+        Number(option.price) +
+        extra.unitExtra
+      );
+
     resolved.push({
       qty:
         item.qty,
@@ -729,9 +743,7 @@ async function resolveOrderItems(incoming) {
         )}`,
 
       price:
-        roundMoney(
-          option.price
-        ),
+        unitPrice,
 
       productId:
         sanitizeText(
@@ -748,8 +760,12 @@ async function resolveOrderItems(incoming) {
       choice:
         buildStoredChoice(
           selectedChoice,
+          extra.extraChoice,
           item.notes
-        )
+        ),
+
+      extraChoice:
+        extra.extraChoice
     });
   }
 

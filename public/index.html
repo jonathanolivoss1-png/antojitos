@@ -1511,6 +1511,27 @@
       font-family: 'Nunito', sans-serif;
     }
 
+    .extra-choice-inline {
+      display: grid;
+      gap: 0.45rem;
+      width: 100%;
+      color: var(--cafe);
+      font-size: 0.86rem;
+    }
+
+    .extra-choice-inline label {
+      display: flex;
+      align-items: center;
+      gap: 0.45rem;
+      font-weight: 900;
+    }
+
+    .extra-choice-inline input {
+      width: 18px;
+      height: 18px;
+      accent-color: var(--verde);
+    }
+
     .menu-quantity {
       width: 100%;
       justify-content: flex-end;
@@ -2189,6 +2210,7 @@
     const pendingOrderBanner = document.getElementById('pendingOrderBanner');
     const confirmPendingOrderBtn = document.getElementById('confirmPendingOrder');
     const cancelPendingOrderBtn = document.getElementById('cancelPendingOrder');
+    const QUESADILLA_EXTRA_PRICE = 5;
 
     let activeCategory = 'all';
     let cart = loadJSON(STORAGE_KEYS.cart, []);
@@ -2588,6 +2610,36 @@
       return `$${Number(value).toFixed(0)}`;
     }
 
+    function normalizeComparableText(value) {
+      return String(value || '')
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-z0-9]+/g, ' ')
+        .trim();
+    }
+
+    function isQuesadillaProduct(product = {}) {
+      const text = normalizeComparableText([product.name, product.category].join(' '));
+      return /\bquesadillas?\b/.test(text);
+    }
+
+    function productGuisadoChoices(product = {}) {
+      return Array.isArray(product.options)
+        ? product.options.map(option => String(option?.name || '').trim()).filter(Boolean)
+        : [];
+    }
+
+    function extraChoiceLabel(extraChoice) {
+      return extraChoice ? `Guisado extra: ${extraChoice} (+$5)` : '';
+    }
+
+    function cartChoiceDisplay(item) {
+      return [item.choice, item.extraChoice ? extraChoiceLabel(item.extraChoice) : '']
+        .filter(Boolean)
+        .join(' · ');
+    }
+
     function getProductById(productId) {
       return appState.products.find(product => product.id === productId);
     }
@@ -2622,11 +2674,26 @@
 
     function createOptionRow(product, option) {
       const disabled = !product.available ? 'disabled' : '';
+      const guisadoChoices = productGuisadoChoices(product);
+      const isQuesadilla = isQuesadillaProduct(product) && guisadoChoices.length;
       const choiceMarkup = (product.choices && product.choices.length)
         ? `
           <div class="choice-inline">
             <select class="choice-select" data-role="choice" data-product-id="${product.id}" data-option-id="${option.id}" ${disabled}>
               ${product.choices.map(choice => `<option value="${choice}">${choice}</option>`).join('')}
+            </select>
+          </div>
+        `
+        : '';
+      const extraChoiceMarkup = isQuesadilla
+        ? `
+          <div class="extra-choice-inline">
+            <label>
+              <input type="checkbox" data-role="extra-choice-toggle" ${disabled} />
+              <span>¿Agregar guisado extra? +$5</span>
+            </label>
+            <select class="choice-select hidden" data-role="extra-choice" ${disabled}>
+              ${guisadoChoices.map(choice => `<option value="${choice}">${choice}</option>`).join('')}
             </select>
           </div>
         `
@@ -2640,6 +2707,7 @@
           </div>
           <div style="display:flex;flex-direction:column;gap:0.55rem;align-items:flex-end;min-width:170px;">
             ${choiceMarkup}
+            ${extraChoiceMarkup}
             <div class="menu-quantity">
               <div class="qty-stack">
                 <button type="button" class="qty-btn" data-action="qty-minus" data-product-id="${product.id}" data-option-id="${option.id}" ${disabled}>−</button>
@@ -3031,6 +3099,7 @@
             <div class="cart-item-info">
               <span class="cart-item-name">${item.name}</span>
               <span class="cart-item-meta">${formatCurrency(item.price)} c/u</span>
+              ${cartChoiceDisplay(item) ? `<span class="cart-item-meta">${cartChoiceDisplay(item)}</span>` : ''}
               <div class="cart-item-controls">
                 <button type="button" class="cart-qty-btn" data-action="minus" data-index="${index}">−</button>
                 <span class="cart-item-qty">${item.qty}</span>
@@ -3225,7 +3294,8 @@
           image: item.image,
           productId: item.productId,
           optionId: item.optionId,
-          choice: item.choice || ''
+          choice: item.choice || '',
+          extraChoice: item.extraChoice || ''
         }))
       };
     }
@@ -3245,7 +3315,8 @@
             image: String(item?.image || ''),
             productId: String(item?.productId || ''),
             optionId: String(item?.optionId || ''),
-            choice: String(item?.choice || '')
+            choice: String(item?.choice || ''),
+            extraChoice: String(item?.extraChoice || '')
           };
         })
         .filter(Boolean);
@@ -3497,6 +3568,9 @@
               String(priceItem.id),
 
             choice:
+              '',
+
+            extraChoice:
               ''
           });
 
@@ -3527,15 +3601,22 @@
           return;
         }
 
+        const extraChoice =
+          item.extraChoice &&
+          isQuesadillaProduct(product) &&
+          productGuisadoChoices(product).includes(item.extraChoice)
+            ? item.extraChoice
+            : '';
+
         addToCart({
           key:
-            `${product.id}::${option.id}::${item.choice || 'base'}`,
+            `${product.id}::${option.id}::${item.choice || 'base'}::${extraChoice || 'sin-extra'}`,
 
           name:
             item.name,
 
           price:
-            option.price,
+            Number(option.price || 0) + (extraChoice ? QUESADILLA_EXTRA_PRICE : 0),
 
           qty:
             item.qty,
@@ -3551,7 +3632,9 @@
 
           choice:
             item.choice ||
-            ''
+            '',
+
+          extraChoice
         });
 
         added += 1;
@@ -3587,16 +3670,26 @@
       const choiceField = row ? row.querySelector('[data-role="choice"]') : null;
       const choiceValue = choiceField ? choiceField.value : '';
       const choiceLabel = choiceValue ? ` (${choiceValue})` : '';
+      const extraToggle = row ? row.querySelector('[data-role="extra-choice-toggle"]') : null;
+      const extraSelect = row ? row.querySelector('[data-role="extra-choice"]') : null;
+      const extraChoice =
+        extraToggle?.checked &&
+        isQuesadillaProduct(product) &&
+        productGuisadoChoices(product).includes(extraSelect?.value || '')
+          ? extraSelect.value
+          : '';
+      const extraLabel = extraChoice ? ` + Extra ${extraChoice}` : '';
 
       return {
-        key: `${product.id}::${option.id}::${choiceValue || 'base'}`,
-        name: `${product.name} - ${option.name}${choiceLabel}`,
-        price: option.price,
+        key: `${product.id}::${option.id}::${choiceValue || 'base'}::${extraChoice || 'sin-extra'}`,
+        name: `${product.name} - ${option.name}${choiceLabel}${extraLabel}`,
+        price: Number(option.price || 0) + (extraChoice ? QUESADILLA_EXTRA_PRICE : 0),
         qty: quantity,
         image: product.image,
         productId: product.id,
         optionId: option.id,
-        choice: choiceValue
+        choice: choiceValue,
+        extraChoice
       };
     }
 
@@ -3728,6 +3821,14 @@
             display.textContent = '1';
           }
         }
+      });
+
+      menuGrid.addEventListener('change', event => {
+        const extraToggle = event.target.closest('[data-role="extra-choice-toggle"]');
+        if (!extraToggle) return;
+        const row = extraToggle.closest('.option-row');
+        const select = row?.querySelector('[data-role="extra-choice"]');
+        select?.classList.toggle('hidden', !extraToggle.checked);
       });
     }
 

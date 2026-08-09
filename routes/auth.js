@@ -144,7 +144,7 @@ async function initializeUsersTable() {
         ]
       };
 
-  const existingUser = result.rows[0];
+  let existingUser = result.rows[0];
 
   if (!existingUser) {
     const initialPassword = getInitialAdminPassword();
@@ -159,15 +159,35 @@ async function initializeUsersTable() {
         [adminUser, passwordHash]
       );
     } else {
-      db.prepare(`
-        INSERT INTO usuarios (usuario, password)
+      const insertResult = db.prepare(`
+        INSERT OR IGNORE INTO usuarios (usuario, password)
         VALUES (?, ?)
       `).run(adminUser, passwordHash);
+
+      if (!insertResult.changes) {
+        existingUser = db.prepare(`
+          SELECT id, usuario, password
+          FROM usuarios
+          WHERE usuario = ?
+          LIMIT 1
+        `).get(adminUser);
+      } else {
+        console.log(
+          'Usuario admin creado en SQLite.'
+        );
+        return;
+      }
     }
 
-    console.log(
-      `Usuario admin creado en ${pgPool ? 'PostgreSQL' : 'SQLite'}.`
-    );
+    if (pgPool) {
+      console.log(
+        'Usuario admin creado en PostgreSQL.'
+      );
+      return;
+    }
+  }
+
+  if (!existingUser) {
     return;
   }
 

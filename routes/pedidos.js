@@ -4,10 +4,16 @@ const rawPgPool = require('../postgres');
 const db = require('../database/db');
 const { requireAuth } = require('../middleware/auth');
 const { broadcastAdminEvent } = require('../realtime/events');
+const {
+  buildStoredChoice,
+  productGuisadoChoices,
+  resolveExtraChoice
+} = require('../lib/order-items');
 
 const router = express.Router();
 let pgPool = rawPgPool;
 const isPostgresReady = Boolean(rawPgPool);
+const PRODUCTS_KEY = 'site_products_v1';
 
 function normalizeSqlForSqlite(sql) {
   return String(sql)
@@ -161,12 +167,70 @@ function normalizeEstado(value) {
   return ALLOWED_ESTADOS.has(estado) ? estado : 'Pendiente';
 }
 
-function normalizeProductos(productos) {
+async function readConfigJson(key) {
+  const result = await pgPool.query(
+    'SELECT valor FROM configuracion WHERE clave = $1 LIMIT 1',
+    [key]
+  );
+  const row = result.rows[0];
+  if (!row || row.valor == null) return null;
+  if (typeof row.valor !== 'string') return row.valor;
+  try {
+    return JSON.parse(row.valor);
+  } catch {
+    return null;
+  }
+}
+
+async function normalizeProductos(productos) {
   if (Array.isArray(productos)) {
+    const catalogValue = await readConfigJson(PRODUCTS_KEY);
+    const catalogProducts = Array.isArray(catalogValue) ? catalogValue : [];
+
     return productos
       .map(item => {
         const qty = Number(item?.qty ?? item?.cantidad) || 0;
         if (!qty) return null;
+
+        const productId = sanitizeText(item?.productId || '', 80);
+        const optionId = sanitizeText(item?.optionId || item?.opcionId || '', 80);
+        const product = catalogProducts.find(
+          entry =>
+            String(entry?.id) === String(productId) &&
+            entry?.active !== false &&
+            entry?.available !== false
+        );
+        const option =
+          product && Array.isArray(product.options)
+            ? product.options.find(entry => String(entry?.id) === String(optionId))
+            : null;
+
+        if (product && option && Number.isFinite(Number(option.price))) {
+          const allowedChoices = Array.isArray(product.choices)
+            ? product.choices.map(String)
+            : [];
+          const selectedChoice = allowedChoices.includes(String(item?.choice || item?.opcion || ''))
+            ? String(item?.choice || item?.opcion || '')
+            : '';
+          const extra = resolveExtraChoice({
+            product,
+            allowedChoices,
+            allowedExtraChoices: productGuisadoChoices(product),
+            requestedExtraChoice: sanitizeText(item?.extraChoice || '', 80),
+            rejectInvalid: false
+          });
+          const choice = buildStoredChoice(selectedChoice, extra.extraChoice, '', 240);
+          const nameSuffix = selectedChoice ? ` (${selectedChoice})` : '';
+          return {
+            qty,
+            name: `${sanitizeText(product.name, 120)} - ${sanitizeText(option.name, 100)}${nameSuffix}`,
+            price: toMoney(Number(option.price) + extra.unitExtra),
+            productId: sanitizeText(product.id, 80),
+            optionId: sanitizeText(option.id, 80),
+            choice,
+            extraChoice: extra.extraChoice
+          };
+        }
 
         const name = sanitizeText(
           item?.name || item?.nombre || item?.choice || item?.optionLabel || 'Producto',
@@ -177,9 +241,10 @@ function normalizeProductos(productos) {
           qty,
           name,
           price: toMoney(item?.price ?? item?.precio),
-          productId: sanitizeText(item?.productId || '', 80),
-          optionId: sanitizeText(item?.optionId || item?.opcionId || '', 80),
-          choice: sanitizeText(item?.choice || item?.opcion || '', 80)
+          productId,
+          optionId,
+          choice: sanitizeText(item?.choice || item?.opcion || '', 120),
+          extraChoice: sanitizeText(item?.extraChoice || '', 80)
         };
       })
       .filter(Boolean);
@@ -212,16 +277,20 @@ function normalizeDate(value) {
   return Number.isNaN(parsed.getTime()) ? String(value) : parsed.toISOString();
 }
 
-function buildCreatePayload(body) {
+async function buildCreatePayload(body) {
   const clienteToken = sanitizeText(body?.clienteToken || body?.clientToken || '', 80) || randomUUID();
   const cliente = sanitizeText(body?.cliente || body?.name || '', 120);
   const telefono = sanitizeText(body?.telefono || body?.phone || '', 30);
   const direccion = sanitizeMultiline(body?.direccion || body?.address || '', 220);
   const tipoEntrega = sanitizeText(body?.tipoEntrega || body?.deliveryType || '', 50);
-  const productos = normalizeProductos(body?.productos || body?.items || []);
-  const subtotal = toMoney(body?.subtotal ?? body?.total ?? 0);
+  const productos = await normalizeProductos(body?.productos || body?.items || []);
+  const calculatedSubtotal = productos.reduce(
+    (sum, item) => sum + Number(item.price || 0) * Number(item.qty || 0),
+    0
+  );
+  const subtotal = toMoney(calculatedSubtotal);
   const envio = toMoney(body?.envio ?? 0);
-  const total = toMoney(body?.total ?? subtotal + envio);
+  const total = toMoney(subtotal + envio);
   const estado = normalizeEstado(body?.estado || 'Confirmado');
   const fecha = body?.fecha && !Number.isNaN(Date.parse(body.fecha))
     ? new Date(body.fecha).toISOString()
@@ -706,7 +775,7 @@ async function maybeArchiveAndResetDailyOrders() {
 router.post('/', async (req, res) => {
   try {
     await waitForOrdersTables();
-    const payload = buildCreatePayload(req.body);
+    const payload = await buildCreatePayload(req.body);
 
     if (!payload.cliente) {
       return res.status(400).json({ ok: false, message: 'El cliente es obligatorio' });
@@ -1265,7 +1334,7 @@ router.post('/day/restore', requireAuth, async (req, res) => {
     let restoredArchivedCount = 0;
 
     for (const order of activeOrders) {
-      const payload = buildCreatePayload({
+      const payload = await buildCreatePayload({
         clienteToken: order?.clienteToken,
         cliente: order?.cliente,
         telefono: order?.telefono,

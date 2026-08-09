@@ -36,10 +36,15 @@
   const itemOptionList = document.getElementById('itemOptionList');
   const choiceField = document.getElementById('choiceField');
   const itemChoiceSelect = document.getElementById('itemChoiceSelect');
+  const extraChoicePanel = document.getElementById('extraChoicePanel');
+  const extraChoiceField = document.getElementById('extraChoiceField');
+  const itemExtraChoiceToggle = document.getElementById('itemExtraChoiceToggle');
+  const itemExtraChoiceSelect = document.getElementById('itemExtraChoiceSelect');
   const itemQtyMinusBtn = document.getElementById('itemQtyMinusBtn');
   const itemQtyPlusBtn = document.getElementById('itemQtyPlusBtn');
   const itemQtyLabel = document.getElementById('itemQtyLabel');
   const addSelectedItemBtn = document.getElementById('addSelectedItemBtn');
+  const addAndContinueItemBtn = document.getElementById('addAndContinueItemBtn');
 
   const confirmOverlay = document.getElementById('confirmOverlay');
   const confirmSummary = document.getElementById('confirmSummary');
@@ -67,6 +72,7 @@
 
   const CART_KEY = 'anafres_waiter_cart_v1';
   const TYPE_KEY = 'anafres_waiter_delivery_type_v1';
+  const QUESADILLA_EXTRA_PRICE = 5;
 
   let waiter = null;
   let products = [];
@@ -80,7 +86,10 @@
   let cart = loadCart();
   let selectedEntry = null;
   let selectedOptionId = '';
+  let selectedChoice = '';
   let selectedQty = 1;
+  let selectedExtraChoiceEnabled = false;
+  let selectedExtraChoice = '';
   let settingsStream = null;
   let deferredInstallPrompt = null;
   let sending = false;
@@ -102,6 +111,43 @@
       .toLowerCase()
       .normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '');
+  }
+
+  function normalizeComparableText(value) {
+    return normalizeText(value)
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim();
+  }
+
+  function isQuesadillaProduct(product = {}) {
+    const text = normalizeComparableText(
+      [
+        product.name,
+        product.category
+      ].join(' ')
+    );
+    return /\bquesadillas?\b/.test(text);
+  }
+
+  function productGuisadoChoices(product = {}) {
+    return Array.isArray(product.options)
+      ? product.options
+          .map(option => String(option?.name || '').trim())
+          .filter(Boolean)
+      : [];
+  }
+
+  function extraChoiceLabel(extraChoice) {
+    return extraChoice
+      ? `Guisado extra: ${extraChoice} (+$5)`
+      : '';
+  }
+
+  function itemChoiceDisplay(item) {
+    const parts = [];
+    if (item.choice) parts.push(item.choice);
+    if (item.extraChoice) parts.push(extraChoiceLabel(item.extraChoice));
+    return parts.join(' · ');
   }
 
   function formatMoney(value) {
@@ -609,9 +655,68 @@
       `)
       .join('');
 
+    if (choices.length) {
+      selectedChoice =
+        selectedChoice && choices.includes(selectedChoice)
+          ? selectedChoice
+          : choices[0];
+      itemChoiceSelect.value = selectedChoice;
+    } else {
+      selectedChoice = '';
+    }
+
+    const isQuesadilla =
+      selectedEntry.kind === 'product' &&
+      isQuesadillaProduct(data) &&
+      productGuisadoChoices(data).length > 0;
+    const guisadoChoices = productGuisadoChoices(data);
+
+    extraChoicePanel?.classList.toggle('hidden', !isQuesadilla);
+    if (!isQuesadilla) {
+      selectedExtraChoiceEnabled = false;
+      selectedExtraChoice = '';
+    }
+
+    if (itemExtraChoiceToggle) {
+      itemExtraChoiceToggle.checked =
+        Boolean(selectedExtraChoiceEnabled && isQuesadilla);
+    }
+
+    extraChoiceField?.classList.toggle(
+      'hidden',
+      !isQuesadilla || !selectedExtraChoiceEnabled
+    );
+
+    if (itemExtraChoiceSelect) {
+      itemExtraChoiceSelect.innerHTML = guisadoChoices
+        .map(choice => `
+          <option value="${escapeHtml(choice)}">${escapeHtml(choice)}</option>
+        `)
+        .join('');
+      if (
+        selectedExtraChoice &&
+        guisadoChoices.includes(selectedExtraChoice)
+      ) {
+        itemExtraChoiceSelect.value = selectedExtraChoice;
+      } else if (guisadoChoices.length) {
+        selectedExtraChoice = guisadoChoices[0];
+        itemExtraChoiceSelect.value = selectedExtraChoice;
+      }
+    }
+
     itemQtyLabel.textContent = String(selectedQty);
+    const unitExtra =
+      isQuesadilla && selectedExtraChoiceEnabled
+        ? QUESADILLA_EXTRA_PRICE
+        : 0;
+    const totalPrice =
+      (Number(current?.price || 0) + unitExtra) * selectedQty;
     addSelectedItemBtn.textContent =
-      `Agregar · ${formatMoney((current?.price || 0) * selectedQty)}`;
+      `Agregar a la orden · ${formatMoney(totalPrice)}`;
+    addAndContinueItemBtn?.classList.toggle(
+      'hidden',
+      selectedEntry.kind !== 'product'
+    );
   }
 
   function openItem(kind, id) {
@@ -626,7 +731,10 @@
     }
 
     selectedEntry = { kind, data };
+    selectedChoice = '';
     selectedQty = 1;
+    selectedExtraChoiceEnabled = false;
+    selectedExtraChoice = '';
 
     const options =
       kind === 'promotion'
@@ -640,7 +748,7 @@
     openOverlay(itemOverlay);
   }
 
-  function addSelectedItem() {
+  function buildSelectedCartItem() {
     if (!selectedEntry || !selectedOptionId) return;
 
     const options = selectedOptions();
@@ -652,7 +760,17 @@
 
     const choice =
       selectedEntry.kind === 'product'
-        ? String(itemChoiceSelect.value || '')
+        ? String(selectedChoice || itemChoiceSelect.value || '')
+        : '';
+
+    const canUseExtra =
+      selectedEntry.kind === 'product' &&
+      isQuesadillaProduct(selectedEntry.data) &&
+      productGuisadoChoices(selectedEntry.data).includes(selectedExtraChoice);
+
+    const extraChoice =
+      canUseExtra && selectedExtraChoiceEnabled
+        ? selectedExtraChoice
         : '';
 
     const productId =
@@ -669,29 +787,46 @@
       selectedEntry.kind,
       productId,
       option.id,
-      choice || 'base'
+      choice || 'base',
+      extraChoice || 'sin-extra'
     ].join('::');
 
-    const existing = cart.find(item => item.key === key);
+    return {
+      key,
+      kind: selectedEntry.kind,
+      productId,
+      optionId: option.id,
+      choice,
+      extraChoice,
+      name,
+      price:
+        Number(option.price || 0) +
+        (extraChoice ? QUESADILLA_EXTRA_PRICE : 0),
+      qty: selectedQty,
+      notes: ''
+    };
+  }
+
+  function mergeCartItem(item) {
+    if (!item) return;
+
+    const existing = cart.find(entry => entry.key === item.key);
 
     if (existing) {
       existing.qty = Math.min(
         99,
-        Number(existing.qty || 0) + selectedQty
+        Number(existing.qty || 0) + Number(item.qty || 1)
       );
     } else {
-      cart.push({
-        key,
-        kind: selectedEntry.kind,
-        productId,
-        optionId: option.id,
-        choice,
-        name,
-        price: Number(option.price || 0),
-        qty: selectedQty,
-        notes: ''
-      });
+      cart.push(item);
     }
+  }
+
+  function addSelectedItem() {
+    const item = buildSelectedCartItem();
+    if (!item) return;
+
+    mergeCartItem(item);
 
     saveCart();
     renderCart();
@@ -718,8 +853,8 @@
             <div>
               <strong>${escapeHtml(item.name)}</strong>
               ${
-                item.choice
-                  ? `<p class="muted">${escapeHtml(item.choice)}</p>`
+                itemChoiceDisplay(item)
+                  ? `<p class="muted">${escapeHtml(itemChoiceDisplay(item))}</p>`
                   : ''
               }
             </div>
@@ -839,6 +974,7 @@
           productId: item.productId,
           optionId: item.optionId,
           choice: item.choice || '',
+          extraChoice: item.extraChoice || '',
           notes: item.notes || '',
           qty: item.qty
         }))
@@ -906,16 +1042,30 @@
 
   function parseStoredChoice(value) {
     const text = String(value || '').trim();
-    const marker = ' · Nota: ';
-    if (!text) return { choice: '', notes: '' };
-    if (text.startsWith('Nota: ')) return { choice: '', notes: text.slice(6) };
-    const index = text.indexOf(marker);
-    return index >= 0
-      ? { choice: text.slice(0, index), notes: text.slice(index + marker.length) }
-      : { choice: text, notes: '' };
+    const parsed = { choice: '', extraChoice: '', notes: '' };
+    if (!text) return parsed;
+
+    text.split(' · ').forEach(part => {
+      const clean = part.trim();
+      if (!clean) return;
+      if (clean.startsWith('Nota: ')) {
+        parsed.notes = clean.slice(6).trim();
+        return;
+      }
+      if (clean.startsWith('Guisado extra: ')) {
+        parsed.extraChoice = clean
+          .slice('Guisado extra: '.length)
+          .replace(/\s*\(\+\$5\)\s*$/, '')
+          .trim();
+        return;
+      }
+      if (!parsed.choice) parsed.choice = clean;
+    });
+
+    return parsed;
   }
 
-  function currentCatalogPrice(productId, optionId) {
+  function currentCatalogPrice(productId, optionId, extraChoice = '') {
     if (String(productId).startsWith('promo::')) {
       const promo = promotions.find(item => String(item.id) === String(productId).slice(7));
       const option = promo?.prices.find(item => String(item.id) === String(optionId));
@@ -923,21 +1073,29 @@
     }
     const product = products.find(item => String(item.id) === String(productId));
     const option = product?.options.find(item => String(item.id) === String(optionId));
-    return option ? Number(option.price || 0) : null;
+    if (!option) return null;
+    const extra =
+      extraChoice &&
+      isQuesadillaProduct(product) &&
+      productGuisadoChoices(product).includes(extraChoice)
+        ? QUESADILLA_EXTRA_PRICE
+        : 0;
+    return Number(option.price || 0) + extra;
   }
 
   function orderProductToCartItem(product, index) {
     const productId = String(product.productId || '');
     const optionId = String(product.optionId || '');
     const parsed = parseStoredChoice(product.choice);
-    const currentPrice = currentCatalogPrice(productId, optionId);
+    const currentPrice = currentCatalogPrice(productId, optionId, parsed.extraChoice);
     const kind = productId.startsWith('promo::') ? 'promotion' : 'product';
     return {
-      key: [kind, productId, optionId, parsed.choice || 'base', index].join('::'),
+      key: [kind, productId, optionId, parsed.choice || 'base', parsed.extraChoice || 'sin-extra', index].join('::'),
       kind,
       productId,
       optionId,
       choice: parsed.choice,
+      extraChoice: parsed.extraChoice,
       notes: parsed.notes,
       name: String(product.name || 'Producto'),
       price: currentPrice == null ? Number(product.price || 0) : currentPrice,
@@ -1024,6 +1182,31 @@
     if (!window.confirm('¿Cancelar la corrección y regresar a tu orden anterior?')) return;
     closeOverlay(cartOverlay);
     restoreNormalDraft(true);
+  }
+
+  function addAndContinueSelection() {
+    const item = buildSelectedCartItem();
+    if (!item) return;
+    mergeCartItem(item);
+    saveCart();
+    renderCart();
+    updateCartBar();
+    selectedQty = 1;
+    selectedExtraChoiceEnabled = false;
+    selectedExtraChoice = '';
+    if (selectedEntry?.kind === 'product') {
+      const options = selectedOptions();
+      const currentIndex = options.findIndex(
+        option => option.id === selectedOptionId
+      );
+      const nextOption =
+        options.length > 1
+          ? options[(currentIndex + 1 + options.length) % options.length]
+          : options[0];
+      selectedOptionId = String(nextOption?.id || selectedOptionId || '');
+    }
+    renderItemSheet();
+    showToast('Agregado. Puedes elegir otra variante.');
   }
 
   function setupInstall() {
@@ -1146,6 +1329,19 @@
     closeOverlay(itemOverlay);
   });
 
+  itemExtraChoiceToggle?.addEventListener('change', () => {
+    selectedExtraChoiceEnabled = Boolean(itemExtraChoiceToggle.checked);
+    if (!selectedExtraChoiceEnabled) selectedExtraChoice = '';
+    renderItemSheet();
+  });
+  itemExtraChoiceSelect?.addEventListener('change', () => {
+    selectedExtraChoice = itemExtraChoiceSelect.value || '';
+    renderItemSheet();
+  });
+  itemChoiceSelect.addEventListener('change', () => {
+    selectedChoice = itemChoiceSelect.value || '';
+  });
+  addAndContinueItemBtn?.addEventListener('click', addAndContinueSelection);
   addSelectedItemBtn.addEventListener('click', addSelectedItem);
   openCartBtn.addEventListener('click', openCart);
   closeCartBtn.addEventListener('click', () => closeOverlay(cartOverlay));

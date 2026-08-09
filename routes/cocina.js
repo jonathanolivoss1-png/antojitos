@@ -595,6 +595,21 @@ async function initializeKitchenTables() {
       fecha TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
 
+    CREATE TABLE IF NOT EXISTS pedidos_correcciones (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      pedido_id INTEGER NOT NULL,
+      fecha TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      usuario_id INTEGER,
+      usuario TEXT NOT NULL DEFAULT 'admin',
+      motivo TEXT NOT NULL,
+      campos_modificados TEXT NOT NULL DEFAULT '[]',
+      antes TEXT NOT NULL DEFAULT '{}',
+      despues TEXT NOT NULL DEFAULT '{}'
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_pedidos_correcciones_pedido
+      ON pedidos_correcciones (pedido_id, fecha DESC);
+
     DROP TRIGGER IF EXISTS
       trg_reset_preparacion_al_corregir;
 

@@ -3,6 +3,7 @@ const { spawnSync } = require('child_process');
 
 const files = [
   'server.js',
+  'lib/order-items.js',
   'routes/auth.js',
   'routes/pedidos.js',
   'routes/admin.js',
