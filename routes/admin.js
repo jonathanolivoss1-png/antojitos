@@ -1646,6 +1646,8 @@ function buildStoredCalculatorRecord(payload, id, fecha = new Date().toISOString
   }, 0);
 }
 
+const calculatorPg = require('../database/calculator-postgres');
+
 function readLegacyCalculatorHistoryFromSqlite() {
   if (usePostgres) return [];
 
@@ -1665,6 +1667,7 @@ function readLegacyCalculatorHistoryFromSqlite() {
 }
 
 async function readCalculatorHistory() {
+  if (usePostgres) return (await calculatorPg.history()).map(normalizeStoredCalculatorRecord);
   const stored = await readConfigJson(CALCULATOR_HISTORY_KEY);
   if (Array.isArray(stored)) {
     return stored
@@ -1690,6 +1693,10 @@ async function writeCalculatorHistory(history) {
 router.post('/calculadora', requireAuth, async (req, res) => {
   try {
     const payload = normalizeCalculatorPayload(req.body || {});
+    if (usePostgres) {
+      const calculo = await calculatorPg.save(id => buildStoredCalculatorRecord(payload, id));
+      return res.status(201).json({ ok: true, calculo });
+    }
     const history = await readCalculatorHistory();
     const nextId = history.reduce((max, item) => Math.max(max, Number(item.id) || 0), 0) + 1;
     const calculo = buildStoredCalculatorRecord(payload, nextId);
@@ -1772,6 +1779,11 @@ router.put('/calculadora/:id', requireAuth, async (req, res) => {
     }
 
     const payload = normalizeCalculatorPayload(req.body || {});
+    if (usePostgres) {
+      const calculo = await calculatorPg.save((key, fecha) => buildStoredCalculatorRecord(payload, key, fecha), id);
+      if (!calculo) return res.status(404).json({ ok: false, message: 'Cálculo no encontrado' });
+      return res.json({ ok: true, calculo });
+    }
     const history = await readCalculatorHistory();
     const index = history.findIndex(item => Number(item.id) === id);
     if (index < 0) {
@@ -1795,6 +1807,12 @@ router.delete('/calculadora/:id', requireAuth, async (req, res) => {
       return res.status(400).json({ ok: false, message: 'ID inválido' });
     }
 
+    if (usePostgres) {
+      if (!await calculatorPg.deleteById(id)) {
+        return res.status(404).json({ ok: false, message: 'Cálculo no encontrado' });
+      }
+      return res.json({ ok: true, deletedId: id });
+    }
     const history = await readCalculatorHistory();
     const next = history.filter(item => Number(item.id) !== id);
     if (next.length === history.length) {
