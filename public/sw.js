@@ -1,107 +1,83 @@
-const CACHE_NAME = 'antojitos-shell-install-menu-v2';
+const CACHE_PREFIX = 'antojitos-shell-';
+const CACHE_NAME = CACHE_PREFIX + 'v3';
 
 const APP_SHELL = [
   '/',
   '/index.html',
   '/admin/index.html',
   '/admin/admin.css',
-  '/admin/admin.js',
-  '/admin/catalog-admin.js',
+  '/admin/admin.js?v=folios-diarios-v1',
+  '/admin/catalog-admin.js?v=imagenes-v3',
+  '/admin/meseros-admin.js?v=personal-v1',
+  '/admin/proteccion-negocio.js?v=1',
+  '/admin/historial-pedidos.js?v=1',
+  '/admin/cambios-cocina.js?v=estado-entregado-v3',
+  '/admin/cocina-admin.js?v=1',
+  '/admin/cocina-estados.js?v=insignia-fija-v2',
   '/manifest.webmanifest',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
-  '/pwa.js'
+  '/pwa.js?v=shell-v3'
 ];
 
 self.addEventListener('install', event => {
-  event.waitUntil(
-    caches.open(CACHE_NAME)
-      .then(cache => cache.addAll(APP_SHELL))
-      .catch(() => null)
-  );
-
-  self.skipWaiting();
+  // Si falla la descarga, conservar el worker anterior y su caché completa.
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE_NAME);
+    await cache.addAll(APP_SHELL.map(path => new Request(path, { cache: 'reload' })));
+    await self.skipWaiting();
+  })());
 });
 
 self.addEventListener('activate', event => {
-  event.waitUntil(
-    caches.keys()
-      .then(keys => Promise.all(
-        keys
-          .filter(key => key !== CACHE_NAME)
-          .map(key => caches.delete(key))
-      ))
-  );
-
-  self.clients.claim();
+  event.waitUntil((async () => {
+    const keys = await caches.keys();
+    await Promise.all(keys
+      .filter(key => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME)
+      .map(key => caches.delete(key)));
+    await self.clients.claim();
+  })());
 });
 
-self.addEventListener('fetch', event => {
-  const request = event.request;
-  const url = new URL(request.url);
-
-  if (request.method !== 'GET') {
-    return;
+async function networkFirst(request, url) {
+  let response;
+  try {
+    response = await fetch(request, { cache: 'no-cache' });
+  } catch {
+    // Sin red, intentar la misma versión solicitada.
   }
 
-  if (
-    url.origin !== self.location.origin
-  ) {
-    return;
+  if (response && response.status < 500) {
+    if (response.ok && response.type === 'basic' && !response.redirected &&
+        !response.headers.get('Cache-Control')?.includes('no-store')) {
+      try {
+        const cache = await caches.open(CACHE_NAME);
+        await cache.put(request, response.clone());
+      } catch {
+        // Una cuota agotada no debe impedir usar la respuesta del servidor.
+      }
+    }
+    return response;
   }
 
-  if (url.pathname.startsWith('/api/')) {
-    event.respondWith(fetch(request));
-    return;
-  }
-
+  const cache = await caches.open(CACHE_NAME);
+  const cached = await cache.match(request);
+  if (cached) return cached;
   if (request.mode === 'navigate') {
-    event.respondWith(
-      fetch(request)
-        .then(response => {
-          const copy = response.clone();
-
-          caches.open(CACHE_NAME)
-            .then(cache => cache.put(request, copy))
-            .catch(() => null);
-
-          return response;
-        })
-        .catch(async () => {
-          return (
-            await caches.match(request) ||
-            await caches.match('/index.html')
-          );
-        })
-    );
-
-    return;
+    const fallback = url.pathname.startsWith('/admin/') ? '/admin/index.html' : '/index.html';
+    const page = await cache.match(fallback);
+    if (page) return page;
   }
+  return response || Response.error();
+}
 
-  event.respondWith(
-    caches.match(request)
-      .then(cached => {
-        if (cached) {
-          return cached;
-        }
+self.addEventListener('fetch', event => {
+  const { request } = event;
+  const url = new URL(request.url);
+  if (request.method !== 'GET' || url.origin !== self.location.origin ||
+      url.pathname.startsWith('/api/')) return;
 
-        return fetch(request)
-          .then(response => {
-            if (
-              response.ok &&
-              response.type === 'basic'
-            ) {
-              const copy = response.clone();
-
-              caches.open(CACHE_NAME)
-                .then(cache => cache.put(request, copy))
-                .catch(() => null);
-            }
-
-            return response;
-          });
-      })
-  );
+  event.respondWith(networkFirst(request, url));
 });
 
 // NEW_ORDER_ALERTS_NOTIFICATION_CLICK_V1
