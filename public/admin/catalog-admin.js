@@ -26,6 +26,47 @@
 
   let promotions = [];
   let products = [];
+  const pendingPhotos = new Map();
+  const originalImages = new Map();
+
+  function preview(card, id) {
+    const img = card.querySelector('[data-photo-preview]');
+    const url = card.querySelector('[data-product-field="image"]').value.trim();
+    const photo = pendingPhotos.get(id);
+    const src = photo ? 'data:image/webp;base64,' + photo
+      : /^(https?:\/\/|\/api\/admin\/product-images\/[a-f0-9]{64}$)/i.test(url) ? url : '';
+    img.hidden = !src;
+    if (src) img.src = src;
+    else img.removeAttribute('src');
+    card.querySelector('[data-photo-reset]').hidden = !photo && url === (originalImages.get(id) || '');
+  }
+
+  async function selectPhoto(input, card, id) {
+    const file = input.files[0];
+    if (!file) return;
+    input.value = '';
+    if (file.size > 8388608 || (file.type && !/^image\/(jpeg|png|webp)$/.test(file.type))) {
+      return showToast('Selecciona JPEG, PNG o WebP de hasta 8 MB', true);
+    }
+    const url = card.querySelector('[data-product-field="image"]');
+    const token = createId('photo');
+    card.dataset.loadingPhoto = token;
+    saveProductsBtn.disabled = true;
+    try {
+      const result = await api('/api/admin/product-image-preview', {
+        method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file
+      });
+      if (!card.isConnected || card.dataset.loadingPhoto !== token) return;
+      pendingPhotos.set(id, result.photo);
+      url.value = '';
+      preview(card, id);
+    } catch (error) {
+      showToast(error.message, true);
+    } finally {
+      if (card.dataset.loadingPhoto === token) delete card.dataset.loadingPhoto;
+      saveProductsBtn.disabled = Boolean(productList.querySelector('[data-loading-photo]'));
+    }
+  }
   let loadedForCurrentSession = false;
 
   // === ADMIN_CATALOG_COLLAPSIBLE_V1 ===
@@ -435,6 +476,16 @@
                   value="${escapeHtml(product.image)}"
                   placeholder="https://..."
                 />
+                <label>Fotografía del dispositivo
+                  <input type="file" data-photo-file accept="image/jpeg,image/png,image/webp" />
+                </label>
+                <small>JPEG, PNG o WebP · Hasta 8 MB</small>
+                <img data-photo-preview hidden alt="Vista previa del producto" width="160"
+                  style="max-width:100%;height:auto" referrerpolicy="no-referrer" loading="lazy" />
+                <div>
+                  <button type="button" class="danger-btn" data-photo-remove>Eliminar imagen</button>
+                  <button type="button" data-photo-reset hidden>Cancelar cambio de imagen</button>
+                </div>
               </div>
 
               <div class="form-group">
@@ -532,6 +583,9 @@
         `
       )
       .join('');
+    productList.querySelectorAll('[data-product-index].product-card').forEach((card, i) => {
+      preview(card, products[i].id);
+    });
   }
 
   function readPromotionsFromDom() {
@@ -680,6 +734,9 @@
         : [];
 
       renderPromotions();
+      pendingPhotos.clear();
+      originalImages.clear();
+      products.forEach(p => originalImages.set(p.id, p.image));
       renderProducts();
       loadedForCurrentSession = true;
     } catch (error) {
@@ -713,9 +770,15 @@
   }
 
   async function saveProducts() {
+    if (saveProductsBtn.disabled) return;
     try {
       const next = readProductsFromDom();
       validateProducts(next);
+      saveProductsBtn.disabled = true;
+      productList.inert = true;
+      for (const product of next) {
+        if (pendingPhotos.has(product.id)) product.photo = pendingPhotos.get(product.id);
+      }
 
       const result = await api('/api/admin/products', {
         method: 'PUT',
@@ -726,11 +789,17 @@
         ? result.products.map(normalizeProduct)
         : next.map(normalizeProduct);
 
+      pendingPhotos.clear();
+      originalImages.clear();
+      products.forEach(p => originalImages.set(p.id, p.image));
       renderProducts();
       showToast('Productos guardados');
     } catch (error) {
       console.error('No se pudieron guardar productos:', error);
       showToast(error.message || 'No se pudieron guardar productos', true);
+    } finally {
+      productList.inert = false;
+      saveProductsBtn.disabled = false;
     }
   }
 
@@ -778,6 +847,7 @@
     products = readProductsFromDom().map(normalizeProduct);
 
     if (action === 'remove-product') {
+      pendingPhotos.delete(products[productIndex].id);
       products.splice(productIndex, 1);
       renderProducts();
       return;
@@ -838,6 +908,28 @@
 
     promoList?.addEventListener('click', handlePromoClick);
     productList?.addEventListener('click', handleProductClick);
+    productList?.addEventListener('change', event => {
+      if (!event.target.matches('[data-photo-file]')) return;
+      const card = event.target.closest('.product-card');
+      void selectPhoto(event.target, card, products[card.dataset.productIndex].id);
+    });
+    function changeImage(event) {
+      const card = event.target.closest('.product-card');
+      const id = products[card.dataset.productIndex].id;
+      const url = card.querySelector('[data-product-field="image"]');
+      delete card.dataset.loadingPhoto;
+      saveProductsBtn.disabled = Boolean(productList.querySelector('[data-loading-photo]'));
+      pendingPhotos.delete(id);
+      if (event.target.matches('[data-photo-remove]')) url.value = '';
+      if (event.target.matches('[data-photo-reset]')) url.value = originalImages.get(id) || '';
+      preview(card, id);
+    }
+    productList?.addEventListener('input', event => {
+      if (event.target.matches('[data-product-field="image"]')) changeImage(event);
+    });
+    productList?.addEventListener('click', event => {
+      if (event.target.matches('[data-photo-remove], [data-photo-reset]')) changeImage(event);
+    });
   }
 
   function watchAuthentication() {

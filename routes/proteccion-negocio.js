@@ -14,7 +14,9 @@ const ALLOWED_STATES = new Set(['Confirmado', 'Entregado', 'Cancelado']);
 const BACKUP_FORMAT = 'antojitos-complete-backup';
 const BACKUP_VERSION = 2;
 
+const productImages = require('../lib/product-images');
 const BACKUP_TABLES = [
+  'productos_imagenes',
   'configuracion',
   'usuarios',
   'meseros_usuarios',
@@ -28,12 +30,14 @@ const BACKUP_TABLES = [
   'pedidos_preparacion',
 ];
 const OPTIONAL_BACKUP_TABLES = new Set([
+  'productos_imagenes',
   'pedidos_cocina_estado',
   'cocina_usuarios',
   'pedidos_preparacion',
 ]);
 
 const DELETE_ORDER = [
+  'productos_imagenes',
   'pedidos_cocina_estado',
   'pedidos_correcciones',
   'calculadora_productos',
@@ -48,6 +52,7 @@ const DELETE_ORDER = [
 ];
 
 const INSERT_ORDER = [
+  'productos_imagenes',
   'configuracion',
   'usuarios',
   'meseros_usuarios',
@@ -607,6 +612,7 @@ async function initializeProtection() {
   if (!pgPool) return;
 
   await ensureTables();
+  await pgPool.query(productImages.ddl);
 
   try {
     migrationStatus = await migrateSqliteCalculator();
@@ -985,7 +991,22 @@ router.delete('/calculadora/:id', requireAuth, async (req, res, next) => {
   }
 });
 
-async function createBackup(queryable = pgPool) {
+async function createBackup() {
+  const client = await pgPool.connect();
+  try {
+    await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    const backup = await exportTables(client);
+    await client.query('COMMIT');
+    return backup;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+async function exportTables(queryable) {
   const data = {};
   const counts = {};
 
@@ -998,6 +1019,9 @@ async function createBackup(queryable = pgPool) {
     const result = await queryable.query(
       `SELECT * FROM ${quoteIdentifier(tableName)}`
     );
+    if (tableName === 'productos_imagenes') {
+      for (const row of result.rows) row.contenido = row.contenido.toString('base64');
+    }
     data[tableName] = result.rows;
     counts[tableName] = result.rows.length;
   }
@@ -1036,12 +1060,9 @@ function validateBackup(backup) {
     throw new Error('El respaldo no contiene datos');
   }
 
-  const optionalMissingTables = [];
-
   for (const tableName of BACKUP_TABLES) {
     if (!Array.isArray(backup.data[tableName])) {
       if (OPTIONAL_BACKUP_TABLES.has(tableName)) {
-        optionalMissingTables.push(tableName);
         continue;
       }
 
@@ -1059,16 +1080,12 @@ function validateBackup(backup) {
     );
   }
 
-  for (const tableName of optionalMissingTables) {
-    backup.data[tableName] = [];
-  }
-
   return {
     generatedAt: backup.generatedAt,
     counts: Object.fromEntries(
       BACKUP_TABLES.map(table => [
         table,
-        backup.data[table].length
+        backup.data[table]?.length ?? 0
       ])
     )
   };
@@ -1087,7 +1104,16 @@ async function insertRows(queryable, tableName, rows, targetTable = null) {
     if (!columns.length) continue;
 
     const placeholders = columns.map((_, index) => `$${index + 1}`);
-    const values = columns.map(column => row[column]);
+    const values = columns.map(column => {
+      if (tableName === 'productos_imagenes' && column === 'contenido') {
+        return Buffer.from(row.contenido, 'base64');
+      }
+      // pg serializa los arreglos como arrays SQL. El catálogo completo usa JSONB.
+      if (tableName === 'configuracion' && column === 'valor') {
+        return JSON.stringify(row.valor);
+      }
+      return row[column];
+    });
 
     await queryable.query(
       `
@@ -1121,6 +1147,7 @@ async function resetSequence(queryable, tableName) {
 
 async function testBackupRestore(backup) {
   validateBackup(backup);
+  await productImages.validateBackup(backup.data);
 
   if (!pgPool) {
     throw new Error('PostgreSQL no está disponible');
@@ -1135,7 +1162,7 @@ async function testBackupRestore(backup) {
     await client.query('BEGIN');
 
     for (const tableName of INSERT_ORDER) {
-      const rows = backup.data[tableName];
+      const rows = backup.data[tableName] || [];
       const exists = await tableExists(client, tableName);
 
       if (!exists) {
@@ -1189,7 +1216,10 @@ async function testBackupRestore(backup) {
 }
 
 async function saveAutomaticSnapshot(reason) {
-  const backup = await createBackup(pgPool);
+  // Calcular la firma con el orden de claves que conservará JSONB.
+  const snapshot = await createBackup();
+  const backup = (await pgPool.query('SELECT $1::jsonb AS value', [JSON.stringify(snapshot)])).rows[0].value;
+  backup.integrity.digest = calculateBackupIntegrity(backup);
   const result = await pgPool.query(
     `
       INSERT INTO respaldos_restauracion (
@@ -1252,7 +1282,7 @@ async function restoreBackup(backup, reason) {
     }
 
     for (const tableName of INSERT_ORDER) {
-      const rows = backup.data[tableName];
+      const rows = backup.data[tableName] || [];
       const exists = await tableExists(client, tableName);
 
       if (!exists) {
@@ -1275,7 +1305,7 @@ async function restoreBackup(backup, reason) {
     }
 
     for (const tableName of INSERT_ORDER) {
-      const rows = backup.data[tableName];
+      const rows = backup.data[tableName] || [];
 
       if (!(await tableExists(client, tableName))) {
         if (rows.length) {
