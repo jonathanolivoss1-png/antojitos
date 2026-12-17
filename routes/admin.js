@@ -1350,9 +1350,20 @@ async function readProducts() {
   return normalizeProducts(parsed || []);
 }
 
-async function writeProducts(products) {
-  await writeConfigJson(PRODUCTS_KEY, products);
-}
+const productImages = require('../lib/product-images');
+router.get('/product-images/:version', productImages.read);
+router.post('/product-image-preview', requireAuth,
+  express.raw({ type: 'application/octet-stream', limit: '8mb' }),
+  async (req, res) => {
+    try {
+      const photo = await productImages.processImage(req.body);
+      res.set('Cache-Control', 'no-store').json({ photo: photo.toString('base64') });
+    } catch {
+      res.status(400).json({ message: 'Usa una imagen JPEG, PNG o WebP de hasta 8 MB y 25 megapíxeles.' });
+    }
+  },
+  (error, req, res, next) => res.status(413).json({ message: 'La imagen excede el límite permitido.' })
+);
 
 async function readContent() {
   const parsed = await readConfigJson(CONTENT_KEY);
@@ -2264,10 +2275,13 @@ router.put('/sold-products/separated', requireAuth, async (req, res) => {
 router.put('/products', requireAuth, async (req, res) => {
   try {
     const products = normalizeProducts(req.body?.products);
-    await writeProducts(products);
+    await productImages.save(PRODUCTS_KEY, products, req.body.products);
     broadcastPublicSettingsEvent('products-updated', { ts: Date.now() });
     return res.json({ ok: true, products });
   } catch (error) {
+    if (error instanceof productImages.InvalidImage) {
+      return res.status(400).json({ ok: false, message: 'Verifica las URL y las fotos. El límite total es de 8 MB.' });
+    }
     return res.status(500).json({ ok: false, message: 'No se pudieron guardar productos' });
   }
 });
