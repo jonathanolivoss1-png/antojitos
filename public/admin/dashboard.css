@@ -1,0 +1,173 @@
+/* Inicio y navegación de los paneles existentes */
+#adminApp > [hidden] { display: none !important; }
+#adminApp[data-view]:not([data-view="usuarios"]) > #kitchenAccessSection { display: none; }
+.admin #adminApp { width: 100%; grid-template-columns: minmax(0, 1fr); max-width: 1190px; margin: 0 auto; }
+.admin #adminApp[data-view="inicio"] { max-width: 1040px; gap: 0; }
+#adminApp .topbar {
+  display: block;
+  margin: 0;
+  padding: 14px 20px;
+  position: relative;
+  border-radius: 16px;
+}
+.panel-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  color: white;
+  text-decoration: none;
+}
+.panel-brand img { background: var(--amarillo); padding: 5px; object-fit: contain; border-radius: 12px; }
+#adminApp .panel-brand h1 { margin: 0; font-size: 1.7rem; }
+.panel-brand h1 span {
+  display: block;
+  color: var(--amarillo);
+  font: 900 .65rem/1.5 Lato, sans-serif;
+  letter-spacing: .16em;
+  text-transform: uppercase;
+}
+.panel-tools > summary {
+  position: absolute;
+  right: 18px;
+  top: 16px;
+  background: #ffffff12;
+  border: 1px solid #ffffff55;
+  color: white;
+  font-size: .92rem;
+  padding: 11px 15px;
+  cursor: pointer;
+  border-radius: 12px;
+  font-weight: 700;
+}
+#adminApp .panel-tools .actions { margin-top: 14px; padding-top: 14px; border-top: 1px solid #ffffff50; }
+.dashboard-welcome, .overview-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 18px 0 14px;
+}
+.dashboard-welcome strong { display: block; font-size: 1.12rem; font-weight: 900; color: var(--verde); }
+.dashboard-welcome div span, #activityCaption { font-size: .9rem; color: var(--muted); }
+#dayStatus {
+  padding: 7px 13px;
+  border-radius: 100px;
+  font-size: .85rem;
+  font-weight: 700;
+  color: white;
+  background: var(--verde);
+}
+.dashboard-nav, .overview-kpis, .shortcuts, .module-links {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(4,minmax(0,1fr));
+}
+.dashboard-nav {
+  padding-bottom: 20px;
+  margin-bottom: 0;
+  border-bottom: 1px solid var(--line);
+  scroll-margin-top: 0;
+}
+.dashboard-nav a, .shortcuts a, .module-links a, #overviewDate {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 11px 8px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--verde);
+  text-align: center;
+  text-decoration: none;
+  font-weight: 700;
+  box-shadow: 0 2px 5px #59380608;
+}
+.dashboard-nav a { flex-direction: column; min-height: 78px; }
+.dashboard-nav a[aria-current] { color: var(--paper); background: var(--verde); border-color: var(--verde); }
+.dashboard-nav a:hover, .shortcuts a:hover, .module-links a:hover, #overviewDate:hover { border-color: var(--verde); }
+#overview h2 { margin: 0; font-size: clamp(1.45rem, 3vw, 1.86rem); }
+#overviewDate { font-size: .93rem; padding: 9px 14px; }
+#overviewDate::after { content: "↓"; }
+.overview-kpis article, .activity {
+  padding: 18px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  box-shadow: var(--shadow);
+  color: var(--verde);
+}
+.overview-kpis article { display: grid; align-content: start; gap: 8px; }
+.overview-kpis article span { color: var(--muted); font-size: .93rem; font-weight: 700; }
+.overview-kpis article strong {
+  font: 800 clamp(1.45rem, 2.6vw, 2rem)/1.1 var(--display);
+  font-stretch: condensed;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.overview-kpis article:nth-child(n+3) { color: var(--rojo); }
+.activity { margin: 16px 0 20px; }
+.activity figcaption { font-weight: 900; font-size: 1.1rem; }
+#orderBars:not(:empty) {
+  height: 136px;
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0,1fr));
+  background: repeating-linear-gradient(to top, transparent 0 26px, var(--line) 26px 27px, transparent 27px 40px);
+  max-width: 740px;
+  margin: 8px auto;
+}
+#orderBars div {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-direction: column;
+  gap: 8px;
+  color: var(--muted);
+  font-size: .8rem;
+  font-weight: 700;
+}
+#orderBars span {
+  width: min(60%,50px);
+  border-radius: 6px 6px 0 0;
+  background: var(--verde);
+  color: var(--verde);
+  display: flex;
+  justify-content: center;
+  line-height: 1;
+  align-items: flex-start;
+  position: relative;
+}
+#orderBars span::before { content: attr(data-count); position: absolute; bottom: calc(100% + 5px); }
+#orderBars .peak { background: var(--amarillo); }
+#activityCaption { margin: 12px 0 0; }
+.shortcuts { margin: 12px 0 24px; }
+.shortcuts a, .module-links a { background: var(--amarillo); color: #053e2b; border-color: transparent; }
+.module-links { grid-template-columns: 1fr 1fr; margin-bottom: 14px; }
+#adminApp > :is(section,details):not(.topbar) { scroll-margin-top: -78px; }
+#adminApp .panel h2 { margin-top: 0; }
+@media(max-width: 850px) {
+  .overview-kpis, .shortcuts { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .dashboard-nav, .overview-kpis, .shortcuts { gap: 9px; }
+  .dashboard-nav a { font-size: .9rem; }
+}
+@media(max-width: 560px) {
+  #adminApp .topbar { padding: 12px; }
+  .panel-brand { gap: 8px; }
+  .panel-brand img { width: 38px; height: 38px; }
+  #adminApp .panel-brand h1 { font-size: 1.35rem; }
+  .panel-brand h1 span { font-size: .57rem; }
+  .panel-tools > summary { font-size: .8rem; padding: 10px 7px; right: 10px; top: 12px; }
+  .dashboard-welcome { margin-top: 12px; }
+  .dashboard-welcome strong { font-size: 1rem; }
+  #dayStatus { font-size: .76rem; padding: 6px 9px; }
+  .dashboard-nav { padding-bottom: 14px; margin-bottom: 12px; gap: 5px; }
+  .dashboard-nav a { min-height: 72px; font-size: clamp(.67rem, 2.85vw, .86rem); padding: 8px 0; gap: 5px; }
+  .overview-title { margin: 12px 0; }
+  .overview-kpis article, .activity { padding: 13px; }
+  .overview-kpis article { gap: 6px; }
+  .overview-kpis article span, #activityCaption { font-size: .8rem; }
+  .overview-kpis article svg { width: 20px; height: 20px; }
+  #orderBars div { font-size: .69rem; }
+  .shortcuts a, .module-links a { font-size: .92rem; }
+}

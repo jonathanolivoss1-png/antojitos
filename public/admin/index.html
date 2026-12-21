@@ -1017,6 +1017,7 @@
   <link rel="stylesheet" href="cocina-admin.css?v=1">
   <link rel="stylesheet" href="cocina-estados.css?v=insignia-fija-v2">
   <link rel="stylesheet" href="/brand/theme.css?v=1.1" />
+  <link rel="stylesheet" href="/admin/dashboard.css?v=panel-1" />
 </head>
 <body class="admin">
   <div class="login-wrap" id="loginWrap">
@@ -1036,11 +1037,12 @@
 
   <main class="admin-shell hidden" id="adminApp">
     <section class="topbar">
-      <div>
-        <span class="tag">Administración</span>
-        <h1>Gestiona menú, promos y pedidos</h1>
-        <p>Los cambios que hagas aquí actualizan el sitio principal sin tocar código. Los cambios se guardan globalmente en el servidor y se reflejan en el sitio público.</p>
-      </div>
+      <a class="panel-brand" href="#inicio">
+        <img src="/brand/simbolo.svg" width="46" height="46" alt="">
+        <h1>Los Anafres <span>Administración</span></h1>
+      </a>
+      <details class="panel-tools">
+        <summary>Herramientas</summary>
       <div class="actions">
         <!-- NEW_ORDER_ALERTS_UI_V1 -->
         <div class="order-alerts-control">
@@ -1090,17 +1092,55 @@
         <a class="ghost-btn" href="/meseros/" target="_blank" rel="noopener">Abrir panel del personal</a>
         <button class="btn" id="logoutBtn" type="button">Cerrar sesión</button>
       </div>
+      </details>
+    </section>
+    <div class="dashboard-welcome">
+      <div><strong>Hola, administrador</strong><span>Panel de control</span></div>
+      <span id="dayStatus" role="status">Consultando pedidos…</span>
+    </div>
+    <nav class="dashboard-nav" aria-label="Módulos de administración">
+      <a href="#inicio"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"/></svg>Inicio</a>
+      <a href="#pedidos"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z M9 8h6 M9 12h6 M9 16h3"/></svg>Pedidos</a>
+      <a href="#historial"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2 7 M3 5v6h6 M12 7v5l3 2"/></svg>Historial</a>
+      <a href="#productos"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17a9 9 0 0 1 18 0H3z M2 20h20 M12 8V5 M10 5h4"/></svg>Productos</a>
+      <a href="#calculadora"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 2h14v20H5z M8 6h8v3H8z M9 13h.3 M12 13h.3 M15 13h.3 M9 17h.3 M12 17h.3 M15 17h.3"/></svg>Calculadora</a>
+      <a href="#usuarios"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 20v-2a6 5 0 0 1 12 0v2 M9 4a3.5 3.5 0 1 0 .01 0 M16 5a3 3 0 0 1 0 6 M17 14q5 0 5 6"/></svg>Usuarios</a>
+      <a href="#configuracion"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h5m5 0h6 M4 12h10m5 0h1 M4 18h2m5 0h9 M9 4h5v4H9z M14 10h5v4h-5z M6 16h5v4H6z"/></svg>Configuración</a>
+      <a href="#respaldos"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8V4h16v4 M3 8h18v13H3z M9 12h6"/></svg>Respaldos</a>
+    </nav>
+
+    <section id="overview" hidden aria-labelledby="overviewTitle">
+      <div class="overview-title">
+        <h2 id="overviewTitle">Resumen del negocio</h2>
+        <a href="#historial" id="overviewDate">Consultar fecha</a>
+      </div>
+      <div class="overview-kpis">
+        <article><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8V4h16v4 M3 8h18v13H3z M9 12h6"/></svg><span>Ventas del día</span><strong data-kpi="kpiVentasDia">—</strong></article>
+        <article><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z M9 8h6 M9 12h6 M9 16h3"/></svg><span>Pedidos</span><strong data-kpi="kpiTotalPedidos">—</strong></article>
+        <article><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 2h14v20H5z M8 6h8v3H8z M9 13h.3 M12 13h.3 M15 13h.3 M9 17h.3 M12 17h.3 M15 17h.3"/></svg><span>Promedio por pedido</span><strong data-kpi="kpiPromedio">—</strong></article>
+        <article><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2 7 M3 5v6h6 M12 7v5l3 2"/></svg><span>Pendientes</span><strong data-kpi="kpiPendientes">—</strong></article>
+      </div>
+      <figure class="activity">
+        <figcaption>Comportamiento de pedidos</figcaption>
+        <div id="orderBars"></div>
+        <p id="activityCaption">Consultando el día seleccionado…</p>
+      </figure>
+      <h2>Accesos rápidos</h2>
+      <div class="shortcuts">
+        <a href="#pedidos">Ver pedidos</a>
+        <a href="#productos">Editar menú</a>
+        <a href="#calculadora">Calcular costos</a>
+        <a href="#respaldos">Crear respaldo</a>
+      </div>
     </section>
 
-    <nav class="brand-links" aria-label="Accesos de administración">
-      <a href="#brand-orders">Pedidos</a>
+    <nav class="module-links" hidden id="catalogLinks" aria-label="Catálogo">
       <a href="#adminProductsPanel">Productos</a>
       <a href="#adminPromotionsPanel">Promociones</a>
-      <a href="#waiterAccessSection">Personal</a>
-      <a href="#soldProductsSection">Ventas</a>
-      <a href="#calculatorSection">Calculadora</a>
-      <a href="#brand-settings">Configuración</a>
-      <a href="#businessProtectionSection">Respaldos</a>
+    </nav>
+    <nav class="module-links" hidden id="historyLinks" aria-label="Historial">
+      <a href="#dayFilterInput">Pedidos por fecha</a>
+      <a href="#soldProductsSection">Productos vendidos</a>
     </nav>
     <section class="grid" id="brand-settings">
       <div class="panel">
@@ -1299,8 +1339,8 @@
 <section class="panel" id="brand-orders">
       <div class="product-top">
         <div>
-          <h2>Dashboard profesional</h2>
-          <p class="panel-copy">Consulta métricas en tiempo real, administra estados y exporta pedidos en CSV.</p>
+          <h2 id="orderViewTitle">Pedidos</h2>
+          <p class="panel-copy">Elige la fecha para consultar pedidos y exportar datos. Los pedidos archivados son de solo lectura.</p>
         </div>
         <div class="dashboard-tools">
           <input id="dayFilterInput" type="date" aria-label="Seleccionar día" />
@@ -1768,7 +1808,8 @@
       </div>
     </div>
   </div>
-  <script src="admin.js?v=folios-diarios-v1"></script>
+  <script src="dashboard.js?v=panel-1"></script>
+  <script src="admin.js?v=panel-1"></script>
 <script src="catalog-admin.js?v=imagenes-v3"></script>
   <script src="/pwa.js?v=shell-v3" defer></script>
 
