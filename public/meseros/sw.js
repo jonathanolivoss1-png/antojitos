@@ -1,10 +1,17 @@
 // PERSONAL_VISIBLE_NAMES_V1
-const CACHE_NAME = 'anafres-personal-folios-v1';
+const CACHE_NAME = 'anafres-personal-brand-v1-1';
 const APP_SHELL = [
+  '/brand/theme.css?v=1.1',
+  '/brand/simbolo.svg',
+  '/brand/logo_transparente.svg',
+  '/brand/lato-400.woff2',
+  '/brand/lato-700.woff2',
+  '/brand/lato-900.woff2',
+  '/brand/noto.woff2',
   '/meseros/',
   '/meseros/index.html',
-  '/meseros/meseros.js',
-  '/meseros/correcciones-personal.css',
+  '/meseros/meseros.js?v=folios-diarios-v1',
+  '/meseros/correcciones-personal.css?v=1',
   '/meseros/manifest.webmanifest',
   '/meseros/icon-192.png',
   '/meseros/icon-512.png'

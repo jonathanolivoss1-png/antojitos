@@ -5,8 +5,8 @@
   "start_url": "/meseros/",
   "scope": "/meseros/",
   "display": "standalone",
-  "background_color": "#fff8e1",
-  "theme_color": "#c73e1d",
+  "background_color": "#FFF3D6",
+  "theme_color": "#07583C",
   "orientation": "portrait-primary",
   "icons": [
     {

@@ -1,12 +1,19 @@
 'use strict';
 
-const CACHE_NAME = 'anafres-cocina-folios-listos-v1';
+const CACHE_NAME = 'anafres-cocina-brand-v1-1';
 
 const APP_SHELL = [
+  '/brand/theme.css?v=1.1',
+  '/brand/simbolo.svg',
+  '/brand/logo_transparente.svg',
+  '/brand/lato-400.woff2',
+  '/brand/lato-700.woff2',
+  '/brand/lato-900.woff2',
+  '/brand/noto.woff2',
   '/cocina/',
   '/cocina/index.html',
   '/cocina/cocina.css?v=cambios-detallados-v1',
-  '/cocina/cocina.js?v=cambios-detallados-v1',
+  '/cocina/cocina.js?v=folios-listos-v1',
   '/cocina/manifest.webmanifest',
   '/cocina/icon-192.png',
   '/cocina/icon-512.png'
