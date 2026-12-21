@@ -453,8 +453,10 @@ function createOrderIdempotency(options = {}) {
           principalValue
         );
 
-      const key =
-        requestKey(req, scope, fingerprint);
+      const suppliedKey = requestKey(req, scope, fingerprint);
+      const key = scope === 'personal-orders'
+        ? scope + ':' + hash(principalValue + ':' + suppliedKey)
+        : suppliedKey;
 
       const claim = pgPool
         ? await claimPostgres({

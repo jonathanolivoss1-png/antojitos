@@ -570,6 +570,7 @@
 
             <p class="order-meta">
               ${escapeHtml(order.tipoEntrega || '-')}
+              ${order.personalNombre ? ' · ' + escapeHtml(order.personalNombre) : ''}
               · ${escapeHtml(time(order.fecha))}
               · ${escapeHtml(money(order.total))}
             </p>

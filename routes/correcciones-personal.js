@@ -4,6 +4,7 @@
 const express = require('express');
 const crypto = require('crypto');
 const pgPool = require('../postgres');
+const db = require('../database/db');
 const { broadcastAdminEvent } = require('../realtime/events');
 const {
   buildStoredChoice,
@@ -64,11 +65,9 @@ function normalizeIncomingItems(value) {
 }
 
 async function readConfigJson(key) {
-  const result = await pgPool.query(
-    'SELECT valor FROM configuracion WHERE clave = $1 LIMIT 1',
-    [key]
-  );
-  const row = result.rows[0];
+  const row = pgPool
+    ? (await pgPool.query('SELECT valor FROM configuracion WHERE clave = $1 LIMIT 1', [key])).rows[0]
+    : db.prepare('SELECT valor FROM configuracion WHERE clave = ?').get(key);
   if (!row || row.valor == null) return null;
   if (typeof row.valor !== 'string') return row.valor;
   try {
@@ -191,7 +190,6 @@ function revisionForOrder(order) {
 function mapOrder(row) {
   const order = {
     id: Number(row.id),
-    clienteToken: String(row.cliente_token || ''),
     cliente: String(row.cliente || ''),
     telefono: String(row.telefono || ''),
     direccion: String(row.direccion || ''),
@@ -209,13 +207,6 @@ function mapOrder(row) {
 function changedFields(before, after) {
   return Object.keys(after).filter(
     key => JSON.stringify(before[key]) !== JSON.stringify(after[key])
-  );
-}
-
-function isInternalOrder(row) {
-  return (
-    String(row.cliente_token || '').startsWith('meseros-') ||
-    String(row.cliente || '') === 'Orden interna'
   );
 }
 
@@ -251,71 +242,19 @@ async function waitReady() {
   await readyPromise;
 }
 
-async function requirePersonal(req, res, next) {
-  try {
-    if (!pgPool) {
-      return res.status(503).json({
-        ok: false,
-        message: 'PostgreSQL no está disponible'
-      });
-    }
-
-    const sessionPersonal = req.session?.mesero;
-    if (!sessionPersonal?.id) {
-      return res.status(401).json({
-        ok: false,
-        message: 'Inicia sesión como personal'
-      });
-    }
-
-    const result = await pgPool.query(
-      `
-        SELECT id, usuario, nombre, activo
-        FROM meseros_usuarios
-        WHERE id = $1
-        LIMIT 1
-      `,
-      [sessionPersonal.id]
-    );
-    const user = result.rows[0];
-
-    if (!user || user.activo !== true) {
-      delete req.session.mesero;
-      return res.status(401).json({
-        ok: false,
-        message: 'El acceso del personal ya no está activo'
-      });
-    }
-
-    req.personalUser = {
-      id: Number(user.id),
-      usuario: String(user.usuario || ''),
-      nombre: String(user.nombre || '')
-    };
-    return next();
-  } catch (error) {
-    console.error('Error validando sesión de Personal:', error);
-    return res.status(500).json({
-      ok: false,
-      message: 'No se pudo validar la sesión'
-    });
-  }
-}
-
-router.get('/orders/correctable', requirePersonal, async (req, res) => {
+// server.js validates the live account before idempotency and both Personal routers.
+router.get('/orders/correctable', async (req, res) => {
   try {
     await waitReady();
-    const result = await pgPool.query(`
-      SELECT *
-      FROM pedidos
-      WHERE estado = 'Confirmado'
-        AND (
-          cliente = 'Orden interna'
-          OR cliente_token LIKE 'meseros-%'
-        )
-      ORDER BY fecha DESC, id DESC
-      LIMIT 100
-    `);
+    const sql = `
+      SELECT * FROM pedidos
+      WHERE estado = 'Confirmado' AND personal_uid = $1
+      ORDER BY fecha DESC, id DESC LIMIT 100
+    `;
+    const uid = req.personalUser.uid;
+    const result = pgPool
+      ? await pgPool.query(sql, [uid])
+      : { rows: db.prepare(sql.replace('$1', '?')).all(uid) };
 
     return res.json({
       ok: true,
@@ -330,14 +269,8 @@ router.get('/orders/correctable', requirePersonal, async (req, res) => {
   }
 });
 
-router.put('/orders/:id/correction', requirePersonal, async (req, res) => {
-  if (!pgPool) {
-    return res.status(503).json({
-      ok: false,
-      message: 'PostgreSQL no está disponible'
-    });
-  }
-
+router.put('/orders/:id/correction', async (req, res) => {
+  const uid = req.personalUser.uid;
   const id = Number(req.params.id);
   if (!Number.isInteger(id) || id <= 0) {
     return res.status(400).json({
@@ -400,18 +333,30 @@ router.put('/orders/:id/correction', requirePersonal, async (req, res) => {
   const total = subtotal;
 
   await waitReady();
-  const client = await pgPool.connect();
+  const client = pgPool ? await pgPool.connect() : null;
+
+  let inTransaction = false;
+  async function rollback() {
+    if (!inTransaction) return;
+    if (client) await client.query('ROLLBACK');
+    else db.exec('ROLLBACK');
+    inTransaction = false;
+  }
 
   try {
-    await client.query('BEGIN');
-    const currentResult = await client.query(
-      'SELECT * FROM pedidos WHERE id = $1 FOR UPDATE',
-      [id]
-    );
-    const currentRow = currentResult.rows[0];
+    if (client) await client.query('BEGIN');
+    // SQLite performs the read/check/update synchronously on its single connection.
+    else db.exec('BEGIN IMMEDIATE');
+    inTransaction = true;
+    const currentRow = client
+      ? (await client.query(
+          'SELECT * FROM pedidos WHERE id = $1 AND personal_uid = $2 FOR UPDATE',
+          [id, uid]
+        )).rows[0]
+      : db.prepare('SELECT * FROM pedidos WHERE id = ? AND personal_uid = ?').get(id, uid);
 
-    if (!currentRow || !isInternalOrder(currentRow)) {
-      await client.query('ROLLBACK');
+    if (!currentRow) {
+      await rollback();
       return res.status(404).json({
         ok: false,
         message: 'Pedido interno no encontrado'
@@ -419,7 +364,7 @@ router.put('/orders/:id/correction', requirePersonal, async (req, res) => {
     }
 
     if (String(currentRow.estado) !== 'Confirmado') {
-      await client.query('ROLLBACK');
+      await rollback();
       return res.status(409).json({
         ok: false,
         message: 'Solo se pueden corregir pedidos que sigan Confirmados'
@@ -428,7 +373,7 @@ router.put('/orders/:id/correction', requirePersonal, async (req, res) => {
 
     const currentOrder = mapOrder(currentRow);
     if (currentOrder.revision !== revision) {
-      await client.query('ROLLBACK');
+      await rollback();
       return res.status(409).json({
         ok: false,
         message: 'El pedido cambió en otro dispositivo. Vuelve a cargarlo.'
@@ -447,68 +392,37 @@ router.put('/orders/:id/correction', requirePersonal, async (req, res) => {
     const fields = changedFields(before, after);
 
     if (!fields.length) {
-      await client.query('ROLLBACK');
+      await rollback();
       return res.status(400).json({
         ok: false,
         message: 'No realizaste cambios en el pedido'
       });
     }
 
-    const updatedResult = await client.query(
-      `
-        UPDATE pedidos
-        SET
-          tipo_entrega = $1,
-          productos = $2::jsonb,
-          subtotal = $3,
-          envio = 0,
-          total = $4
-        WHERE id = $5
-        RETURNING *
-      `,
-      [
-        tipoEntrega,
-        JSON.stringify(productos),
-        subtotal,
-        total,
-        id
-      ]
-    );
-
-    const correctionResult = await client.query(
-      `
-        INSERT INTO pedidos_correcciones (
-          pedido_id,
-          usuario_id,
-          usuario,
-          motivo,
-          campos_modificados,
-          antes,
-          despues
-        )
-        VALUES (
-          $1,
-          $2,
-          'Personal',
-          $3,
-          $4::jsonb,
-          $5::jsonb,
-          $6::jsonb
-        )
-        RETURNING id, fecha
-      `,
-      [
-        id,
-        req.personalUser.id,
-        motivo,
-        JSON.stringify(fields),
-        JSON.stringify(before),
-        JSON.stringify(after)
-      ]
-    );
-
-    await client.query('COMMIT');
-    const updatedOrder = mapOrder(updatedResult.rows[0]);
+    const update = `
+      UPDATE pedidos SET tipo_entrega = $1, productos = $2::jsonb,
+        subtotal = $3, envio = 0, total = $4
+      WHERE id = $5 AND personal_uid = $6 AND estado = 'Confirmado'
+      RETURNING *
+    `;
+    const values = [tipoEntrega, JSON.stringify(productos), subtotal, total, id, uid];
+    const audit = `
+      INSERT INTO pedidos_correcciones
+        (pedido_id, usuario_id, usuario, motivo, campos_modificados, antes, despues)
+      VALUES ($1, $2, 'Personal', $3, $4::jsonb, $5::jsonb, $6::jsonb)
+      RETURNING id, fecha
+    `;
+    const auditValues = [id, req.personalUser.id, motivo, JSON.stringify(fields),
+      JSON.stringify(before), JSON.stringify(after)];
+    const local = sql => db.prepare(sql.replace(/::jsonb/g, '').replace(/\$\d+/g, '?'));
+    const row = client ? (await client.query(update, values)).rows[0] : local(update).get(...values);
+    if (!row) throw new Error('No se pudo actualizar el pedido');
+    const correction = client ? (await client.query(audit, auditValues)).rows[0]
+      : local(audit).get(...auditValues);
+    if (client) await client.query('COMMIT');
+    else db.exec('COMMIT');
+    inTransaction = false;
+    const updatedOrder = mapOrder(row);
 
     broadcastAdminEvent('orders-updated', {
       ts: Date.now(),
@@ -522,22 +436,22 @@ router.put('/orders/:id/correction', requirePersonal, async (req, res) => {
       message: 'Pedido corregido y registrado en el historial',
       pedido: updatedOrder,
       correction: {
-        id: Number(correctionResult.rows[0].id),
-        fecha: normalizeDate(correctionResult.rows[0].fecha),
+        id: Number(correction.id),
+        fecha: normalizeDate(correction.fecha),
         usuario: 'Personal',
         motivo,
         camposModificados: fields
       }
     });
   } catch (error) {
-    await client.query('ROLLBACK').catch(() => {});
+    await rollback().catch(() => {});
     console.error('Error corrigiendo pedido desde Personal:', error);
     return res.status(500).json({
       ok: false,
       message: 'No se pudo corregir el pedido'
     });
   } finally {
-    client.release();
+    client?.release();
   }
 });
 

@@ -70,6 +70,7 @@ if (!sessionSecret) {
   throw new Error('Falta la variable SESSION_SECRET en producción');
 }
 
+app.set('staffDraftSecret', sessionSecret);
 const sessionOptions = {
   name: process.env.SESSION_NAME || 'anafres.sid',
   secret: sessionSecret,
@@ -115,9 +116,7 @@ const personalOrderIdempotency =
   createOrderIdempotency({
     scope: 'personal-orders',
     principal: req =>
-      req.session?.mesero?.id ||
-      req.ip ||
-      'personal'
+      req.personalUser.uid
   });
 
 
@@ -162,6 +161,7 @@ app.use('/api/pedidos', pedidosRoutes);
 app.use('/api/admin', businessProtectionRoutes);
 app.use('/api/admin', kitchenChangesRoutes);
 app.use('/api/admin', adminRoutes);
+app.use('/api/meseros/orders', meserosRoutes.requireWaiter);
 app.use('/api/meseros/orders', personalOrderIdempotency);
 app.use('/api/meseros', meserosRoutes);
 app.use('/api/cocina', cocinaRoutes);

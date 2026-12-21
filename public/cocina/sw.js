@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_NAME = 'anafres-cocina-brand-v1-1';
+const CACHE_NAME = 'anafres-cocina-personal-v2';
 
 const APP_SHELL = [
   '/brand/theme.css?v=1.1',
@@ -13,7 +13,7 @@ const APP_SHELL = [
   '/cocina/',
   '/cocina/index.html',
   '/cocina/cocina.css?v=cambios-detallados-v1',
-  '/cocina/cocina.js?v=folios-listos-v1',
+  '/cocina/cocina.js?v=personal-v2',
   '/cocina/manifest.webmanifest',
   '/cocina/icon-192.png',
   '/cocina/icon-512.png'
