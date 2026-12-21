@@ -1115,11 +1115,19 @@ async function insertRows(queryable, tableName, rows, targetTable = null) {
       return row[column];
     });
 
+    // Replaying corrections fires reset_preparacion_al_corregir. Restore the saved
+    // state over that generated row, without changing the trigger or normal writes.
+    const preparationConflict = !targetTable && tableName === 'pedidos_preparacion'
+      ? `ON CONFLICT (pedido_id) DO UPDATE SET
+          estado = EXCLUDED.estado, actualizado_por = EXCLUDED.actualizado_por,
+          actualizado_en = EXCLUDED.actualizado_en`
+      : '';
     await queryable.query(
       `
         INSERT INTO ${quoteIdentifier(destination)}
           (${columns.map(quoteIdentifier).join(', ')})
         VALUES (${placeholders.join(', ')})
+        ${preparationConflict}
       `,
       values
     );

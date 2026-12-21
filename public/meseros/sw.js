@@ -1,5 +1,5 @@
 // PERSONAL_VISIBLE_NAMES_V1
-const CACHE_NAME = 'anafres-personal-brand-v1-1';
+const CACHE_NAME = 'anafres-personal-v2';
 const APP_SHELL = [
   '/brand/theme.css?v=1.1',
   '/brand/simbolo.svg',
@@ -10,7 +10,7 @@ const APP_SHELL = [
   '/brand/noto.woff2',
   '/meseros/',
   '/meseros/index.html',
-  '/meseros/meseros.js?v=folios-diarios-v1',
+  '/meseros/meseros.js?v=personal-v2',
   '/meseros/correcciones-personal.css?v=1',
   '/meseros/manifest.webmanifest',
   '/meseros/icon-192.png',

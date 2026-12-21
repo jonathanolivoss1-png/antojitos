@@ -432,6 +432,7 @@ function mapOrder(row, corrections = []) {
 
   return {
     id: Number(row.id),
+    personalNombre: row.personal_uid ? row.personal_nombre : null,
     tipoEntrega: String(
       row.tipo_entrega || ''
     ),
@@ -1005,7 +1006,7 @@ async function activeOrders() {
   return queryAll(
     `
       SELECT
-        p.id,
+        p.id, p.personal_uid, p.personal_nombre,
         p.tipo_entrega,
         p.productos,
         p.total,

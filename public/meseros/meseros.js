@@ -70,8 +70,6 @@
   const correctionReasonInput = document.getElementById('correctionReasonInput');
   const confirmTitle = document.getElementById('confirmTitle');
 
-  const CART_KEY = 'anafres_waiter_cart_v1';
-  const TYPE_KEY = 'anafres_waiter_delivery_type_v1';
   const QUESADILLA_EXTRA_PRICE = 5;
 
   let waiter = null;
@@ -79,11 +77,8 @@
   let promotions = [];
   let currentCategory = 'Todos';
   let currentSearch = '';
-  let deliveryType =
-    localStorage.getItem(TYPE_KEY) === 'Para llevar'
-      ? 'Para llevar'
-      : 'Comer aquí';
-  let cart = loadCart();
+  let deliveryType = 'Comer aquí';
+  let cart = [];
   let selectedEntry = null;
   let selectedOptionId = '';
   let selectedChoice = '';
@@ -173,6 +168,7 @@
       credentials: 'include',
       headers: {
         'Content-Type': 'application/json',
+        ...(waiter && path.startsWith('/api/meseros/') ? { 'X-Staff-Context': waiter.uid } : {}),
         ...(options.headers || {})
       },
       ...options
@@ -180,6 +176,7 @@
 
     const data = await response.json().catch(() => null);
 
+    if (response.status === 401 && waiter) leaveAccount();
     if (!response.ok) {
       const error = new Error(
         data?.message || `Error ${response.status}`
@@ -191,29 +188,124 @@
     return data;
   }
 
-  function loadCart() {
-    try {
-      const value = JSON.parse(
-        localStorage.getItem(CART_KEY) || '[]'
-      );
+  const accountEvent = 'anafres_staff_session_v2';
+  const historyBox = document.getElementById('staffHistory');
+  const historyList = document.getElementById('staffOrders');
+  const moreOrders = document.getElementById('moreStaffOrders');
+  let page = 0;
+  let lastStates = null;
+  let draftWrites = Promise.resolve();
+  let draftKey;
+  let activeRequest = 0;
+  let leaving = false;
 
-      return Array.isArray(value)
-        ? value
-            .filter(item => item && Number(item.qty) > 0)
-            .slice(0, 100)
-        : [];
-    } catch {
-      return [];
+  // The browser never reads the old, unowned cart. Keep the key in memory only.
+  const draftName = user => 'anafres_staff_draft_v2:' + user.uid;
+
+  async function readDraft(user) {
+    if (!window.crypto?.subtle) {
+      showToast('Usa HTTPS para conservar el carrito al recargar.');
+      return {};
     }
+    draftKey = await crypto.subtle.importKey('raw',
+      Uint8Array.from(atob(user.draftKey), c => c.charCodeAt(0)),
+      'AES-GCM', false, ['encrypt', 'decrypt']);
+    delete user.draftKey;
+    const stored = localStorage.getItem(draftName(user));
+    if (!stored) return {};
+    const { iv, data } = JSON.parse(stored);
+    const plain = await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: new Uint8Array(iv) }, draftKey, new Uint8Array(data));
+    return JSON.parse(new TextDecoder().decode(plain));
   }
 
   function saveCart() {
-    if (editingOrder) return;
-    localStorage.setItem(
-      CART_KEY,
-      JSON.stringify(cart)
-    );
+    if (editingOrder || !waiter || !draftKey || leaving) return;
+    const name = draftName(waiter);
+    const key = draftKey;
+    const bytes = new TextEncoder().encode(JSON.stringify({ cart, deliveryType }));
+    draftWrites = draftWrites.then(async () => {
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const encrypted = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, bytes);
+      localStorage.setItem(name, JSON.stringify({ iv: [...iv], data: [...new Uint8Array(encrypted)] }));
+    }).catch(() => showToast('No se pudo guardar el borrador en este dispositivo.'));
   }
+
+  function leaveAccount() {
+    if (leaving) return;
+    leaving = true;
+    waiter = null;
+    draftKey = null;
+    stopSettingsStream();
+    document.body.replaceChildren();
+    location.reload();
+  }
+
+  function signalAccountChange() {
+    localStorage.setItem(accountEvent, String(Date.now()));
+  }
+
+  window.addEventListener('storage', event => {
+    if (event.key === accountEvent) leaveAccount();
+  });
+  window.addEventListener('pageshow', event => {
+    if (event.persisted) leaveAccount();
+  });
+  window.addEventListener('pagehide', () => {
+    if (waiter) document.body.hidden = true;
+  });
+
+  async function refreshOrders(append = false) {
+    if (!waiter || leaving) return;
+    const request = ++activeRequest;
+    const nextPage = append ? page + 1 : 0;
+    try {
+      const result = await api('/api/meseros/orders/history?page=' + nextPage);
+      if (!waiter || request !== activeRequest) return;
+      const states = new Map();
+      for (const order of result.pedidos) {
+        const key = (order.archivado ? 'a:' : 'p:') + order.id;
+        const state = order.estado === 'Confirmado' && !order.archivado
+          ? order.preparacion : order.estado;
+        const label = 'Pedido #' + displayOrderNumber(order);
+        const signature = JSON.stringify([state, order.tipoEntrega, order.productos, order.total]);
+        states.set(key, signature);
+        if (!append && lastStates?.has(key) && lastStates.get(key) !== signature) {
+          showToast(label + ' · ' + state);
+        }
+        const card = document.createElement('article');
+        card.className = 'personal-correction-card';
+        const title = document.createElement('strong');
+        title.textContent = label + ' · ' + state + (order.archivado ? ' · Archivado' : '');
+        const line = document.createElement('p');
+        line.textContent = new Date(order.fecha).toLocaleString('es-MX') +
+          ' · ' + order.tipoEntrega + ' · ' + formatMoney(order.total);
+        const items = document.createElement('small');
+        items.textContent = order.productos.map(item => item.qty + ' × ' + item.name).join(', ');
+        card.append(title, line, items);
+        if (!append && states.size === 1) historyList.replaceChildren();
+        historyList.append(card);
+      }
+      if (!append) {
+        lastStates = states;
+        if (!states.size) historyList.textContent = 'Todavía no tienes pedidos.';
+      }
+      page = nextPage;
+      moreOrders.hidden = !result.hayMas;
+    } catch (error) {
+      if (error.status === 401) leaveAccount();
+      else if (!lastStates) historyList.textContent = 'No se pudo consultar el historial.';
+    }
+  }
+
+  historyBox.addEventListener('toggle', () => {
+    if (historyBox.open) refreshOrders();
+  });
+  moreOrders.addEventListener('click', () => refreshOrders(true));
+  setInterval(() => {
+    if (!document.hidden && !(page && historyBox.open)) refreshOrders();
+  }, 12000);
+
 
   function cartTotals() {
     return cart.reduce(
@@ -248,12 +340,7 @@
         ? 'Para llevar'
         : 'Comer aquí';
 
-    if (!editingOrder) {
-      localStorage.setItem(
-        TYPE_KEY,
-        deliveryType
-      );
-    }
+    saveCart();
 
     document
       .querySelectorAll('[data-delivery-type]')
@@ -267,11 +354,24 @@
     updateCartBar();
   }
 
-  function setAuthenticated(authenticated, user = null) {
-    if (!authenticated && editingOrder) {
-      restoreNormalDraft(false);
+  async function setAuthenticated(authenticated, user = null) {
+    if (!authenticated && waiter) return leaveAccount();
+    if (authenticated) {
+      if (!user?.uid || !user.draftKey) return leaveAccount();
+      let data = {};
+      try {
+        data = await readDraft(user);
+      } catch {
+        draftKey = null;
+        showToast('No se pudo leer el borrador. Se conservará sin cambios.');
+      }
+      if (leaving) return;
+      cart = Array.isArray(data.cart) ? data.cart.filter(item => item && Number(item.qty) > 0).slice(0, 100) : [];
+      setDeliveryType(data.deliveryType);
+      renderCart();
+      waiter = user;
+      refreshOrders();
     }
-    waiter = authenticated ? user : null;
     loginScreen.classList.toggle('hidden', authenticated);
     waiterApp.classList.toggle('hidden', !authenticated);
 
@@ -289,7 +389,7 @@
     try {
       const result = await api('/api/meseros/session');
 
-      setAuthenticated(
+      await setAuthenticated(
         Boolean(result.authenticated),
         result.mesero || null
       );
@@ -312,7 +412,8 @@
       });
 
       waiterPinInput.value = '';
-      setAuthenticated(true, result.mesero);
+      signalAccountChange();
+      await setAuthenticated(true, result.mesero);
       showToast('Acceso correcto');
     } catch (error) {
       loginError.textContent =
@@ -321,13 +422,16 @@
   }
 
   async function logout() {
-    await api('/api/meseros/logout', {
-      method: 'POST',
-      body: '{}'
-    }).catch(() => {});
-
-    setAuthenticated(false);
-    waiterPinInput.value = '';
+    logoutWaiterBtn.disabled = true;
+    try {
+      await draftWrites;
+      await api('/api/meseros/logout', { method: 'POST', body: '{}' });
+      signalAccountChange();
+      leaveAccount();
+    } catch {
+      logoutWaiterBtn.disabled = false;
+      showToast('No se pudo cerrar la sesión. Vuelve a intentarlo.');
+    }
   }
 
   function normalizeProduct(product = {}) {
@@ -1004,6 +1108,7 @@
         successTitle.textContent = `Orden #${displayOrderNumber(order)} enviada`;
         successText.textContent = `${order.tipoEntrega || deliveryType} · ${formatMoney(order.total || 0)} · Estado Confirmado`;
       }
+      refreshOrders();
       openOverlay(successOverlay);
     } catch (error) {
       if (error.status === 401) {
@@ -1400,7 +1505,7 @@
   });
 
   window.addEventListener('focus', () => {
-    if (waiter) loadCatalog();
+    if (waiter) { loadCatalog(); refreshOrders(); }
   });
 
   setDeliveryType(deliveryType);
