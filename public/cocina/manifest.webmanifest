@@ -5,8 +5,8 @@
   "start_url": "/cocina/",
   "scope": "/cocina/",
   "display": "standalone",
-  "background_color": "#fff8ec",
-  "theme_color": "#4e342e",
+  "background_color": "#FFF3D6",
+  "theme_color": "#07583C",
   "icons": [
     {
       "src": "/cocina/icon-192.png",

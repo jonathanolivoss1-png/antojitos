@@ -1,11 +1,23 @@
 const CACHE_PREFIX = 'antojitos-shell-';
-const CACHE_NAME = CACHE_PREFIX + 'v3';
+const CACHE_NAME = CACHE_PREFIX + 'v4';
 
 const APP_SHELL = [
+  '/brand/theme.css?v=1.1',
+  '/brand/simbolo.svg',
+  '/brand/logo_transparente.svg',
+  '/brand/lato-400.woff2',
+  '/brand/lato-700.woff2',
+  '/brand/lato-900.woff2',
+  '/brand/noto.woff2',
   '/',
   '/index.html',
   '/admin/index.html',
   '/admin/admin.css',
+  '/admin/proteccion-negocio.css?v=1',
+  '/admin/historial-pedidos.css?v=1',
+  '/admin/cambios-cocina.css?v=1',
+  '/admin/cocina-admin.css?v=1',
+  '/admin/cocina-estados.css?v=insignia-fija-v2',
   '/admin/admin.js?v=folios-diarios-v1',
   '/admin/catalog-admin.js?v=imagenes-v3',
   '/admin/meseros-admin.js?v=personal-v1',

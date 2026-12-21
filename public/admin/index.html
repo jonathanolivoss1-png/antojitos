@@ -4,7 +4,6 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Admin | Antojitos Los Anafres</title>
-  <link href="https://fonts.googleapis.com/css2?family=Abril+Fatface&family=Nunito:wght@400;600;700;800;900&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="admin.css" />
   <style>
     :root {
@@ -1010,15 +1009,16 @@
 </style>
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="apple-touch-icon" href="/icons/icon-192.png" />
-  <meta name="theme-color" content="#C73E1D" />
+  <meta name="theme-color" content="#07583C" />
   <link rel="stylesheet" href="proteccion-negocio.css?v=1">
   <!-- REMOVE_LEGACY_BACKUP_AND_CASH_CLOSING_V1 -->
   <link rel="stylesheet" href="historial-pedidos.css?v=1">
   <link rel="stylesheet" href="cambios-cocina.css?v=1">
   <link rel="stylesheet" href="cocina-admin.css?v=1">
   <link rel="stylesheet" href="cocina-estados.css?v=insignia-fija-v2">
+  <link rel="stylesheet" href="/brand/theme.css?v=1.1" />
 </head>
-<body>
+<body class="admin">
   <div class="login-wrap" id="loginWrap">
     <div class="login-card">
       <span class="tag">Admin privado</span>
@@ -1092,7 +1092,17 @@
       </div>
     </section>
 
-    <section class="grid">
+    <nav class="brand-links" aria-label="Accesos de administración">
+      <a href="#brand-orders">Pedidos</a>
+      <a href="#adminProductsPanel">Productos</a>
+      <a href="#adminPromotionsPanel">Promociones</a>
+      <a href="#waiterAccessSection">Personal</a>
+      <a href="#soldProductsSection">Ventas</a>
+      <a href="#calculatorSection">Calculadora</a>
+      <a href="#brand-settings">Configuración</a>
+      <a href="#businessProtectionSection">Respaldos</a>
+    </nav>
+    <section class="grid" id="brand-settings">
       <div class="panel">
         <h2>Textos destacados</h2>
         <p class="panel-copy">Edita los textos del hero y las recomendaciones visibles en la página principal.</p>
@@ -1286,7 +1296,7 @@
       </div>
     </section>
 
-<section class="panel">
+<section class="panel" id="brand-orders">
       <div class="product-top">
         <div>
           <h2>Dashboard profesional</h2>
