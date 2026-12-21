@@ -1,5 +1,5 @@
 const CACHE_PREFIX = 'antojitos-shell-';
-const CACHE_NAME = CACHE_PREFIX + 'v4';
+const CACHE_NAME = CACHE_PREFIX + 'v5';
 
 const APP_SHELL = [
   '/brand/theme.css?v=1.1',
@@ -18,7 +18,10 @@ const APP_SHELL = [
   '/admin/cambios-cocina.css?v=1',
   '/admin/cocina-admin.css?v=1',
   '/admin/cocina-estados.css?v=insignia-fija-v2',
-  '/admin/admin.js?v=folios-diarios-v1',
+  '/brand/welcome.css?v=panel-1',
+  '/admin/dashboard.css?v=panel-1',
+  '/admin/dashboard.js?v=panel-1',
+  '/admin/admin.js?v=panel-1',
   '/admin/catalog-admin.js?v=imagenes-v3',
   '/admin/meseros-admin.js?v=personal-v1',
   '/admin/proteccion-negocio.js?v=1',

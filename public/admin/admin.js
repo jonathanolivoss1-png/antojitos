@@ -731,6 +731,7 @@
       return;
     }
 
+    document.dispatchEvent(new Event('admin:show-orders'));
     row.scrollIntoView({
       behavior: 'smooth',
       block: 'center'
@@ -2116,6 +2117,9 @@
       renderStats(stats);
       currentOrders = Array.isArray(pedidosResult.pedidos) ? pedidosResult.pedidos : [];
       renderOrders(currentOrders);
+      document.dispatchEvent(new CustomEvent('admin:day-rendered', {
+        detail: { date, timestamps: currentOrders.map(order => order.fecha) }
+      }));
       syncLegacyOrdersFromApiOrders(currentOrders);
 
       if (typeof window.renderOrders === 'function') {
