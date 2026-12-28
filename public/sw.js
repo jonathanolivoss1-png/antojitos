@@ -1,7 +1,10 @@
 const CACHE_PREFIX = 'antojitos-shell-';
-const CACHE_NAME = CACHE_PREFIX + 'v5';
+const CACHE_NAME = CACHE_PREFIX + 'v6-retro';
 
 const APP_SHELL = [
+  '/retroactive/',
+  '/retroactive/retroactive.css?v=1',
+  '/retroactive/retroactive.js?v=1',
   '/brand/theme.css?v=1.1',
   '/brand/simbolo.svg',
   '/brand/logo_transparente.svg',
@@ -21,7 +24,7 @@ const APP_SHELL = [
   '/brand/welcome.css?v=panel-1',
   '/admin/dashboard.css?v=panel-1',
   '/admin/dashboard.js?v=panel-1',
-  '/admin/admin.js?v=panel-1',
+  '/admin/admin.js?v=retro-1',
   '/admin/catalog-admin.js?v=imagenes-v3',
   '/admin/meseros-admin.js?v=personal-v1',
   '/admin/proteccion-negocio.js?v=1',

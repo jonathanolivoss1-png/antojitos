@@ -1,5 +1,5 @@
 // PERSONAL_VISIBLE_NAMES_V1
-const CACHE_NAME = 'anafres-personal-brand-v1-1';
+const CACHE_NAME = 'anafres-personal-retro-1';
 const APP_SHELL = [
   '/brand/theme.css?v=1.1',
   '/brand/simbolo.svg',

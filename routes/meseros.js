@@ -572,7 +572,7 @@ function normalizeIncomingItems(value) {
     );
 }
 
-async function resolveOrderItems(incoming) {
+async function resolveOrderItems(incoming, historical = false) {
   const [
     productsValue,
     promotionsValue
@@ -605,7 +605,7 @@ async function resolveOrderItems(incoming) {
           promo =>
             String(promo?.id) ===
             String(promoId) &&
-            promo?.active !== false
+            (historical || promo?.active !== false)
         );
 
       const price =
@@ -673,8 +673,7 @@ async function resolveOrderItems(incoming) {
         entry =>
           String(entry?.id) ===
           String(item.productId) &&
-          entry?.active !== false &&
-          entry?.available !== false
+          (historical || (entry?.active !== false && entry?.available !== false))
       );
 
     const option =
@@ -706,6 +705,8 @@ async function resolveOrderItems(incoming) {
           )
         : [];
 
+    if (historical && item.choice && !allowedChoices.includes(item.choice)) throw new Error('Preparación inválida');
+
     const selectedChoice =
       allowedChoices.includes(
         item.choice
@@ -722,6 +723,8 @@ async function resolveOrderItems(incoming) {
         requestedExtraChoice:
           item.extraChoice
       });
+
+    if (historical && item.extraChoice && extra.extraChoice !== item.extraChoice) throw new Error('Guisado extra inválido');
 
     const unitPrice =
       roundMoney(
@@ -1465,4 +1468,7 @@ router.delete(
   }
 );
 
+router.requireWaiter = requireWaiter;
+router.resolveOrderItems = resolveOrderItems;
+router.readConfigJson = readConfigJson;
 module.exports = router;

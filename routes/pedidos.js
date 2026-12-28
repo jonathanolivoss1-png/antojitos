@@ -320,6 +320,8 @@ function mapPedido(row) {
       row.clienteToken ||
       '',
     cliente: row.cliente,
+    ...(row.retro_role ? { retroactivo: true, fechaVenta: normalizeDate(row.fecha_original).slice(0, 10),
+      registradoEn: normalizeDate(row.creado_en), registradoPor: row.retro_name, rolRegistro: row.retro_role } : {}),
     telefono: row.telefono || '',
     direccion: row.direccion || '',
     tipoEntrega:
@@ -1197,6 +1199,11 @@ router.delete('/day', requireAuth, async (req, res) => {
       `,
       [date]
     );
+
+    if (archivedRowsResult.rows.some(row => row.retro_role)) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ ok: false, message: 'El día contiene ventas históricas auditadas.' });
+    }
 
     const activeDeleteResult = await client.query(
       `
