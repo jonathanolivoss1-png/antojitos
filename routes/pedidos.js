@@ -320,6 +320,7 @@ function mapPedido(row) {
       row.clienteToken ||
       '',
     cliente: row.cliente,
+    ...(row.personal_uid ? { personalNombre: row.personal_nombre } : {}),
     telefono: row.telefono || '',
     direccion: row.direccion || '',
     tipoEntrega:
@@ -411,6 +412,7 @@ async function initializeOrdersTables() {
         WHERE origen_pedido_id IS NOT NULL;
     `);
 
+    await require('../database/staff-ownership').migrateOrders(rawPgPool, db);
     console.log('Tablas de pedidos verificadas en PostgreSQL.');
     return;
   }
@@ -500,6 +502,7 @@ async function initializeOrdersTables() {
        OR fecha_original = ''
   `);
 
+  require('../database/staff-ownership').migrateLocalOrders(db);
   console.log('Tablas de pedidos verificadas en SQLite.');
 }
 
@@ -595,7 +598,7 @@ async function archiveOrdersForDate(
         total,
         estado,
         creado_en,
-        origen_pedido_id
+        origen_pedido_id, personal_uid, personal_nombre
       )
       VALUES (
         $1::date,
@@ -611,7 +614,7 @@ async function archiveOrdersForDate(
         $11,
         $12,
         NOW(),
-        $13
+        $13, $14, $15
       )
       ON CONFLICT (origen_pedido_id)
       WHERE origen_pedido_id IS NOT NULL
@@ -633,9 +636,9 @@ async function archiveOrdersForDate(
         total,
         estado,
         creado_en,
-        origen_pedido_id
+        origen_pedido_id, personal_uid, personal_nombre
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `;
 
     for (const order of rows) {
@@ -657,7 +660,7 @@ async function archiveOrdersForDate(
       if (isPostgresReady) {
         await client.query(
           postgresInsertQuery,
-          [...params, order.id]
+          [...params, order.id, order.personal_uid, order.personal_nombre]
         );
       } else {
         await client.query(
@@ -665,20 +668,28 @@ async function archiveOrdersForDate(
           [
             ...params,
             new Date().toISOString(),
-            order.id
+            order.id, order.personal_uid, order.personal_nombre
           ]
         );
       }
     }
 
+    // A conflicting archive must never discard an unrelated order or its owner.
     const deleteResult = await client.query(
       `
         DELETE FROM pedidos
         WHERE fecha >= $1::timestamptz
           AND fecha < $2::timestamptz
+          AND EXISTS (
+            SELECT 1 FROM pedidos_archivados a
+            WHERE a.origen_pedido_id = pedidos.id
+              AND a.cliente_token = pedidos.cliente_token
+              AND COALESCE(a.personal_uid, '') = COALESCE(pedidos.personal_uid, '')
+          )
       `,
       [range.startIso, range.endIso]
     );
+    if (deleteResult.rowCount !== rows.length) throw new Error('Conflicto al archivar pedidos');
 
     await client.query('COMMIT');
 
@@ -974,7 +985,8 @@ router.get('/public', async (req, res) => {
         `
           SELECT *
           FROM pedidos
-          WHERE cliente_token = $1
+          WHERE cliente_token = $1 AND personal_uid IS NULL
+            AND cliente_token NOT LIKE 'meseros-%'
           ORDER BY fecha DESC, id DESC
           LIMIT 100
         `,
@@ -984,7 +996,8 @@ router.get('/public', async (req, res) => {
         `
           SELECT *
           FROM pedidos_archivados
-          WHERE cliente_token = $1
+          WHERE cliente_token = $1 AND personal_uid IS NULL
+            AND cliente_token NOT LIKE 'meseros-%'
           ORDER BY fecha_original DESC, id DESC
           LIMIT 100
         `,
@@ -1217,6 +1230,10 @@ router.delete('/day', requireAuth, async (req, res) => {
 
     await client.query('COMMIT');
 
+    // Undo is scoped to the administrator's session. Never accept owner fields from JSON.
+    req.session.staffUndo = [...activeRowsResult.rows, ...archivedRowsResult.rows]
+      .filter(row => row.personal_uid)
+      .map(row => [row.cliente_token, row.personal_uid, row.personal_nombre]);
     const deletedActiveOrders = activeRowsResult.rows.map(row => ({
       ...mapPedido(row),
       archivado: false,
@@ -1320,6 +1337,14 @@ router.post('/day/restore', requireAuth, async (req, res) => {
       });
     }
 
+    function originalOwner(token) {
+      const entry = req.session.staffUndo?.find(item => item[0] === token);
+      if (entry) return entry.slice(1);
+      if (token.startsWith('meseros-') && incoming.some(o => o.clienteToken === token && o.personalNombre)) {
+        throw new Error('No se puede verificar el propietario del pedido');
+      }
+      return [null, null];
+    }
     const activeOrders = incoming.filter(
       order => !Boolean(order?.archivado)
     );
@@ -1369,7 +1394,7 @@ router.post('/day/restore', requireAuth, async (req, res) => {
             envio,
             total,
             estado,
-            fecha
+            fecha, personal_uid, personal_nombre
           )
           VALUES (
             $1,
@@ -1382,7 +1407,7 @@ router.post('/day/restore', requireAuth, async (req, res) => {
             $8,
             $9,
             $10,
-            $11::timestamptz
+            $11::timestamptz, $12, $13
           )
         `,
         [
@@ -1396,7 +1421,7 @@ router.post('/day/restore', requireAuth, async (req, res) => {
           payload.envio,
           payload.total,
           payload.estado,
-          payload.fecha
+          payload.fecha, ...originalOwner(payload.clienteToken)
         ]
       );
 
@@ -1478,7 +1503,7 @@ router.post('/day/restore', requireAuth, async (req, res) => {
               total,
               estado,
               creado_en,
-              origen_pedido_id
+              origen_pedido_id, personal_uid, personal_nombre
             )
             VALUES (
               $1::date,
@@ -1494,7 +1519,7 @@ router.post('/day/restore', requireAuth, async (req, res) => {
               $11,
               $12,
               NOW(),
-              $13
+              $13, $14, $15
             )
             ON CONFLICT (origen_pedido_id)
             WHERE origen_pedido_id IS NOT NULL
@@ -1513,7 +1538,7 @@ router.post('/day/restore', requireAuth, async (req, res) => {
             envio,
             total,
             estado,
-            origenPedidoId || null
+            origenPedidoId || null, ...originalOwner(clienteToken)
           ]
         );
       } else {
@@ -1533,9 +1558,9 @@ router.post('/day/restore', requireAuth, async (req, res) => {
               total,
               estado,
               creado_en,
-              origen_pedido_id
+              origen_pedido_id, personal_uid, personal_nombre
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           `,
           [
             dateKey,
@@ -1551,7 +1576,7 @@ router.post('/day/restore', requireAuth, async (req, res) => {
             total,
             estado,
             new Date().toISOString(),
-            origenPedidoId || null
+            origenPedidoId || null, ...originalOwner(clienteToken)
           ]
         );
       }
@@ -1560,6 +1585,7 @@ router.post('/day/restore', requireAuth, async (req, res) => {
     }
 
     await client.query('COMMIT');
+    delete req.session.staffUndo;
 
     const restoredCount =
       restoredActiveCount + restoredArchivedCount;

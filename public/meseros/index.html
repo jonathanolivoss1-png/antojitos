@@ -762,6 +762,11 @@
         <button data-delivery-type="Para llevar" type="button">🥡 Para llevar</button>
       </section>
       <!-- PERSONAL_CONTROLLED_CORRECTIONS_V1 -->
+      <details class="personal-correction-launch" id="staffHistory">
+        <summary style="cursor:pointer;font-weight:700;color:var(--verde)">Mis pedidos e historial</summary>
+        <div class="personal-correction-list" id="staffOrders"></div>
+        <button type="button" class="ghost" id="moreStaffOrders" hidden>Ver anteriores</button>
+      </details>
       <section class="personal-correction-launch" id="personalCorrectionLaunch">
         <button class="personal-correction-button" id="openPersonalCorrectionsBtn" type="button">✏️ Corregir pedido enviado</button>
         <small id="personalCorrectionCount">Solo aparecen pedidos internos que siguen Confirmados.</small>
@@ -897,6 +902,6 @@
   </div>
 
   <div class="toast" id="toast" aria-live="polite"></div>
-  <script src="meseros.js?v=folios-diarios-v1"></script>
+  <script src="meseros.js?v=personal-v2"></script>
 </body>
 </html>

@@ -268,9 +268,9 @@ function archiveOrdersForDate(dateKey) {
       total,
       estado,
       creado_en,
-      origen_pedido_id
+      origen_pedido_id, personal_uid, personal_nombre
     )
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
 
   const tx = db.transaction(items => {
@@ -293,7 +293,7 @@ function archiveOrdersForDate(dateKey) {
         Number(order.total || 0),
         order.estado || 'Pendiente',
         new Date().toISOString(),
-        order.id
+        order.id, order.personal_uid, order.personal_nombre
       );
     });
   });
@@ -638,6 +638,8 @@ async function initDatabase() {
     db.exec('DROP TABLE pedidos_archivados;');
     db.exec('ALTER TABLE pedidos_archivados_new RENAME TO pedidos_archivados;');
   }
+
+  require('./staff-ownership').migrateLocalOrders(db);
 
   /*
    * PostgreSQL administra su usuario en routes/auth.js.

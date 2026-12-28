@@ -4,7 +4,7 @@
 
 const express = require('express');
 const bcrypt = require('bcryptjs');
-const { randomUUID } = require('crypto');
+const { randomUUID, createHmac } = require('crypto');
 const pgPool = require('../postgres');
 const db = require('../database/db');
 const { requireAuth } = require('../middleware/auth');
@@ -135,7 +135,9 @@ async function initializeWaiterTables() {
 }
 
 let tablesError = null;
-const tablesReady = initializeWaiterTables().catch(error => {
+const tablesReady = initializeWaiterTables()
+  .then(() => require('../database/staff-ownership').migrateAccounts(pgPool, db))
+  .catch(error => {
   tablesError = error;
   console.error(
     'No se pudo inicializar el módulo del personal:',
@@ -166,7 +168,7 @@ async function requireWaiter(req, res, next) {
 
     const row = await queryOne(
       `
-        SELECT id, activo
+        SELECT id, personal_uid, usuario, nombre, activo
         FROM meseros_usuarios
         WHERE id = ?
         LIMIT 1
@@ -182,7 +184,7 @@ async function requireWaiter(req, res, next) {
         row.activo === '1'
       );
 
-    if (!active) {
+    if (!active || !row.personal_uid || row.personal_uid !== waiter.uid) {
       delete req.session.mesero;
 
       return req.session.save(() =>
@@ -193,6 +195,14 @@ async function requireWaiter(req, res, next) {
       );
     }
 
+    // A stale tab may only reject a request, never select its principal.
+    const expected = req.get('X-Staff-Context');
+    if (expected && expected !== row.personal_uid) {
+      return res.status(401).json({ ok: false, message: 'La cuenta cambió. Vuelve a entrar.' });
+    }
+    req.personalUser = { id: Number(row.id), uid: row.personal_uid,
+      usuario: row.usuario, nombre: row.nombre };
+    res.set('Cache-Control', 'private, no-store');
     return next();
   } catch (error) {
     return next(error);
@@ -275,8 +285,17 @@ function publicWaiter(row) {
   };
 }
 
+function staffIdentity(req) {
+  const user = req.session.mesero;
+  // Only the authenticated account receives the key for this browser's encrypted draft.
+  const draftKey = createHmac('sha256', req.app.get('staffDraftSecret'))
+    .update('staff-draft-v1:' + user.uid).digest('base64');
+  return { ...user, draftKey };
+}
+
 router.post('/login', async (req, res) => {
   try {
+    res.set('Cache-Control', 'private, no-store');
     await waitForTables();
 
     const usuario = sanitizeText(
@@ -314,6 +333,7 @@ router.post('/login', async (req, res) => {
       `
         SELECT
           id,
+          personal_uid,
           usuario,
           nombre,
           pin_hash,
@@ -373,7 +393,7 @@ router.post('/login', async (req, res) => {
       }
 
       req.session.mesero = {
-        id: Number(row.id),
+        uid: row.personal_uid, id: Number(row.id),
         usuario:
           String(row.usuario),
         nombre:
@@ -396,7 +416,7 @@ router.post('/login', async (req, res) => {
         return res.json({
           ok: true,
           mesero:
-            req.session.mesero
+            staffIdentity(req)
         });
       });
     });
@@ -416,6 +436,7 @@ router.post('/login', async (req, res) => {
 
 router.get('/session', async (req, res) => {
   try {
+    res.set('Cache-Control', 'private, no-store');
     await waitForTables();
 
     const sessionWaiter =
@@ -433,6 +454,7 @@ router.get('/session', async (req, res) => {
       `
         SELECT
           id,
+          personal_uid,
           usuario,
           nombre,
           activo
@@ -451,7 +473,7 @@ router.get('/session', async (req, res) => {
         row.activo === '1'
       );
 
-    if (!active) {
+    if (!active || !row.personal_uid || row.personal_uid !== sessionWaiter.uid) {
       delete req.session.mesero;
 
       return req.session.save(() =>
@@ -464,7 +486,7 @@ router.get('/session', async (req, res) => {
     }
 
     req.session.mesero = {
-      id: Number(row.id),
+      uid: row.personal_uid, id: Number(row.id),
       usuario:
         String(row.usuario),
       nombre:
@@ -475,7 +497,7 @@ router.get('/session', async (req, res) => {
       ok: true,
       authenticated: true,
       mesero:
-        req.session.mesero
+        staffIdentity(req)
     });
   } catch (error) {
     console.error(
@@ -777,7 +799,7 @@ async function insertInternalOrder(payload) {
     const result = await pgPool.query(
       `
         INSERT INTO pedidos (
-          cliente_token,
+          personal_uid, personal_nombre, cliente_token,
           cliente,
           telefono,
           direccion,
@@ -790,7 +812,7 @@ async function insertInternalOrder(payload) {
           fecha
         )
         VALUES (
-          $1,
+          $12, $13, $1,
           $2,
           $3,
           $4,
@@ -817,7 +839,7 @@ async function insertInternalOrder(payload) {
         0,
         payload.total,
         'Confirmado',
-        payload.fecha
+        payload.fecha, payload.uid, payload.nombre
       ]
     );
 
@@ -827,7 +849,7 @@ async function insertInternalOrder(payload) {
   const result = db.prepare(
     `
       INSERT INTO pedidos (
-        cliente_token,
+        personal_uid, personal_nombre, cliente_token,
         cliente,
         telefono,
         direccion,
@@ -839,10 +861,10 @@ async function insertInternalOrder(payload) {
         estado,
         fecha
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `
   ).run(
-    payload.clienteToken,
+    payload.uid, payload.nombre, payload.clienteToken,
     payload.cliente,
     '',
     '',
@@ -913,9 +935,51 @@ function mapOrder(row) {
   };
 }
 
+// Both arms enforce ownership in SQL, before sorting, paging or serializing.
+// Archived IDs are distinct from their original live IDs.
+router.get(['/orders', '/orders/history', '/orders/history/:id'], async (req, res, next) => {
+  try {
+    const uid = req.personalUser.uid;
+    const page = Number(req.query.page || 0);
+    const id = req.params.id;
+    if (!Number.isSafeInteger(page) || page < 0 || page > 1000000 ||
+        (id && (!/^[1-9][0-9]*$/.test(id) || !Number.isSafeInteger(Number(id))))) {
+      return res.status(400).json({ ok: false, message: 'Consulta no válida' });
+    }
+    const rows = await queryAll(`
+      SELECT * FROM (
+        SELECT p.id, p.cliente, p.tipo_entrega, p.productos, p.subtotal, p.envio,
+          p.total, p.estado, p.fecha, p.folio_dia, p.fecha_folio, 0 AS archived,
+          COALESCE(k.estado, 'Pendiente') AS preparacion
+        FROM pedidos p LEFT JOIN pedidos_preparacion k ON k.pedido_id = p.id
+        WHERE p.personal_uid = ?
+        UNION ALL
+        SELECT a.id, a.cliente, a.tipo_entrega, a.productos, a.subtotal, a.envio,
+          a.total, a.estado, a.fecha_original AS fecha, a.folio_dia, a.fecha_folio,
+          1 AS archived, NULL AS preparacion
+        FROM pedidos_archivados a WHERE a.personal_uid = ?
+      ) history
+      ${id ? 'WHERE id = ? AND archived = ?' : ''}
+      ORDER BY fecha DESC, id DESC, archived
+      LIMIT 51 OFFSET ?
+    `, [uid, uid, ...(id ? [Number(id), req.query.archivado === 'true' ? 1 : 0] : []), page * 50]);
+    const pedidos = rows.slice(0, 50).map(row => ({
+      ...mapOrder(row), archivado: Boolean(row.archived),
+      preparacion: row.preparacion, folio: Number(row.folio_dia) || null,
+      fechaFolio: row.fecha_folio
+    }));
+    if (id && !pedidos.length) {
+      return res.status(404).json({ ok: false, message: 'Pedido no encontrado' });
+    }
+    return res.json({ ok: true, pedidos, hayMas: rows.length > 50 });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+
 router.post(
   '/orders',
-  requireWaiter,
   async (req, res) => {
     try {
       await waitForTables();
@@ -981,6 +1045,8 @@ router.post(
 
       const row =
         await insertInternalOrder({
+          uid: req.personalUser.uid,
+          nombre: req.personalUser.nombre,
           clienteToken:
             `meseros-${randomUUID()}`,
 
@@ -1168,14 +1234,14 @@ router.post(
               usuario,
               nombre,
               pin_hash,
-              activo
+              activo, personal_uid
             )
-            VALUES (?, ?, ?, 1)
+            VALUES (?, ?, ?, 1, ?)
           `
         ).run(
           usuario,
           nombre,
-          hash
+          hash, randomUUID()
         );
 
       const row =
@@ -1465,4 +1531,5 @@ router.delete(
   }
 );
 
+router.requireWaiter = requireWaiter;
 module.exports = router;
