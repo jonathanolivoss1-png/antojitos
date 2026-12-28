@@ -4,6 +4,7 @@
 
 const express = require('express');
 const crypto = require('crypto');
+const { types: pgTypes } = require('pg');
 const pgPool = require('../postgres');
 const sqliteDb = require('../database/db');
 const { requireAuth } = require('../middleware/auth');
@@ -13,6 +14,15 @@ const router = express.Router();
 const ALLOWED_STATES = new Set(['Confirmado', 'Entregado', 'Cancelado']);
 const BACKUP_FORMAT = 'antojitos-complete-backup';
 const BACKUP_VERSION = 2;
+const backupTypes = {
+  getTypeParser(oid, format) {
+    // Date solo conserva milisegundos. PostgreSQL restaura sus timestamps desde texto.
+    if (format === 'text' && (oid === pgTypes.builtins.TIMESTAMP || oid === pgTypes.builtins.TIMESTAMPTZ)) {
+      return value => value;
+    }
+    return pgTypes.getTypeParser(oid, format);
+  }
+};
 
 const productImages = require('../lib/product-images');
 const BACKUP_TABLES = [
@@ -997,6 +1007,7 @@ async function createBackup() {
   const client = await pgPool.connect();
   try {
     await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    await client.query('SET LOCAL DateStyle TO ISO, YMD');
     const backup = await exportTables(client);
     await client.query('COMMIT');
     return backup;
@@ -1018,9 +1029,10 @@ async function exportTables(queryable) {
       counts[tableName] = 0;
       continue;
     }
-    const result = await queryable.query(
-      `SELECT * FROM ${quoteIdentifier(tableName)}`
-    );
+    const result = await queryable.query({
+      text: `SELECT * FROM ${quoteIdentifier(tableName)}`,
+      types: backupTypes
+    });
     if (tableName === 'productos_imagenes') {
       for (const row of result.rows) row.contenido = row.contenido.toString('base64');
     }
