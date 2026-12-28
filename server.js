@@ -167,6 +167,7 @@ app.use('/api/meseros', meserosRoutes);
 app.use('/api/cocina', cocinaRoutes);
 
 app.use('/api/meseros', personalCorrectionsRoutes);
+app.use('/api/retroactive-orders', require('./routes/retroactive-orders').router);
 
 app.use(express.static(path.join(__dirname, 'public')));
 

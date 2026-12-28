@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="es-MX">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Registrar venta histórica · Los Anafres</title>
+<link rel="stylesheet" href="/brand/theme.css?v=1.1">
+<link rel="stylesheet" href="./retroactive.css?v=1">
+<script src="./retroactive.js?v=1" defer></script>
+</head>
+<body>
+<main>
+<header><img src="/brand/simbolo.svg" alt="" width="52" height="52"><div><h1>Registrar venta histórica</h1>
+<a href="/meseros/">Personal</a> · <a href="/admin/#historial">Historial administrativo</a></div></header>
+<p>Registra ventas que ya fueron atendidas. No se enviarán a Cocina. El carrito del pedido actual se conserva por separado.</p>
+<form id="sale">
+<section aria-label="Fecha de venta">
+<h2>Fecha de venta</h2>
+<div class="fields">
+<label>Calendario <input type="date" id="date" required></label>
+<label>Semana <input type="week" id="week"></label>
+</div>
+<div class="fields"><button type="button" id="previous">Semana anterior</button><button type="button" id="next">Semana siguiente</button></div>
+<div id="days" class="fields" aria-label="Días de la semana"></div>
+<p id="selected"></p>
+<label>Tipo de pedido <select id="delivery"><option>Comer aquí</option><option>Para llevar</option></select></label>
+</section>
+<section>
+<h2>Productos</h2>
+<div id="items"></div>
+<button type="button" id="add">Agregar producto</button>
+<p><strong>Total <output id="total">$0.00</output></strong></p>
+<button id="review" type="submit" disabled>Revisar venta histórica</button>
+</section>
+</form>
+<p id="status" role="status" aria-live="polite"></p>
+<dialog id="confirmation">
+<h2>Confirmar venta histórica</h2>
+<p id="summary"></p>
+<p>La venta quedará archivada como entregada.</p>
+<button type="button" id="cancel">Volver</button>
+<button type="button" id="register">Registrar venta histórica</button>
+</dialog>
+</main>
+</body>
+</html>

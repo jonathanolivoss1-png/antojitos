@@ -4,6 +4,7 @@
 
 const express = require('express');
 const crypto = require('crypto');
+const { types: pgTypes } = require('pg');
 const pgPool = require('../postgres');
 const sqliteDb = require('../database/db');
 const { requireAuth } = require('../middleware/auth');
@@ -13,9 +14,19 @@ const router = express.Router();
 const ALLOWED_STATES = new Set(['Confirmado', 'Entregado', 'Cancelado']);
 const BACKUP_FORMAT = 'antojitos-complete-backup';
 const BACKUP_VERSION = 2;
+const backupTypes = {
+  getTypeParser(oid, format) {
+    // Date solo conserva milisegundos. PostgreSQL restaura sus timestamps desde texto.
+    if (format === 'text' && (oid === pgTypes.builtins.TIMESTAMP || oid === pgTypes.builtins.TIMESTAMPTZ)) {
+      return value => value;
+    }
+    return pgTypes.getTypeParser(oid, format);
+  }
+};
 
 const productImages = require('../lib/product-images');
 const BACKUP_TABLES = [
+  'pedidos_folios_diarios',
   'productos_imagenes',
   'configuracion',
   'usuarios',
@@ -30,6 +41,7 @@ const BACKUP_TABLES = [
   'pedidos_preparacion',
 ];
 const OPTIONAL_BACKUP_TABLES = new Set([
+  'pedidos_folios_diarios',
   'productos_imagenes',
   'pedidos_cocina_estado',
   'cocina_usuarios',
@@ -995,6 +1007,7 @@ async function createBackup() {
   const client = await pgPool.connect();
   try {
     await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    await client.query('SET LOCAL DateStyle TO ISO, YMD');
     const backup = await exportTables(client);
     await client.query('COMMIT');
     return backup;
@@ -1016,9 +1029,10 @@ async function exportTables(queryable) {
       counts[tableName] = 0;
       continue;
     }
-    const result = await queryable.query(
-      `SELECT * FROM ${quoteIdentifier(tableName)}`
-    );
+    const result = await queryable.query({
+      text: `SELECT * FROM ${quoteIdentifier(tableName)}`,
+      types: backupTypes
+    });
     if (tableName === 'productos_imagenes') {
       for (const row of result.rows) row.contenido = row.contenido.toString('base64');
     }
@@ -1108,6 +1122,9 @@ async function insertRows(queryable, tableName, rows, targetTable = null) {
       if (tableName === 'productos_imagenes' && column === 'contenido') {
         return Buffer.from(row.contenido, 'base64');
       }
+      if (Array.isArray(row[column]) && ['productos', 'campos_modificados'].includes(column)) {
+        return JSON.stringify(row[column]);
+      }
       // pg serializa los arreglos como arrays SQL. El catálogo completo usa JSONB.
       if (tableName === 'configuracion' && column === 'valor') {
         return JSON.stringify(row.valor);
@@ -1115,11 +1132,15 @@ async function insertRows(queryable, tableName, rows, targetTable = null) {
       return row[column];
     });
 
+    const preparationConflict = !targetTable && tableName === 'pedidos_preparacion'
+      ? 'ON CONFLICT (pedido_id) DO UPDATE SET estado = EXCLUDED.estado, actualizado_por = EXCLUDED.actualizado_por, actualizado_en = EXCLUDED.actualizado_en'
+      : '';
     await queryable.query(
       `
         INSERT INTO ${quoteIdentifier(destination)}
           (${columns.map(quoteIdentifier).join(', ')})
         VALUES (${placeholders.join(', ')})
+        ${preparationConflict}
       `,
       values
     );
@@ -1133,6 +1154,17 @@ async function resetSequence(queryable, tableName) {
   const columns = await tableColumns(queryable, tableName);
   if (!columns.includes('id')) return;
 
+  if (tableName === 'pedidos') {
+    await queryable.query(`
+      WITH bounds AS (
+        SELECT GREATEST(MAX(id), (SELECT MAX(origen_pedido_id) FROM pedidos_archivados)) AS highest
+        FROM pedidos
+      )
+      SELECT setval(pg_get_serial_sequence('pedidos', 'id'), COALESCE(highest, 1), highest IS NOT NULL)
+      FROM bounds
+    `);
+    return;
+  }
   await queryable.query(
     `
       SELECT setval(
@@ -1147,6 +1179,7 @@ async function resetSequence(queryable, tableName) {
 
 async function testBackupRestore(backup) {
   validateBackup(backup);
+  await require('./retroactive-orders').migrate();
   await productImages.validateBackup(backup.data);
 
   if (!pgPool) {
@@ -1301,8 +1334,17 @@ async function restoreBackup(backup, reason) {
         tableName,
         rows
       );
-      await resetSequence(client, tableName);
+      if (tableName !== 'pedidos') await resetSequence(client, tableName);
     }
+
+    for (const { fecha, ultimo_numero } of backup.data.pedidos_folios_diarios || []) {
+      await client.query(`
+        INSERT INTO pedidos_folios_diarios(fecha, ultimo_numero) VALUES ($1, $2)
+        ON CONFLICT (fecha) DO UPDATE SET ultimo_numero =
+          GREATEST(pedidos_folios_diarios.ultimo_numero, EXCLUDED.ultimo_numero)
+      `, [fecha, ultimo_numero]);
+    }
+    await resetSequence(client, 'pedidos');
 
     for (const tableName of INSERT_ORDER) {
       const rows = backup.data[tableName] || [];

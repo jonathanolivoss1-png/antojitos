@@ -2032,7 +2032,7 @@
           data-order-archived="${isArchived ? 'true' : 'false'}"
         >
           <td>#${displayOrderNumber(order, index + 1)}</td>
-          <td>${escapeHtml(order.cliente || '-')}</td>
+          <td>${escapeHtml(order.cliente || '-')}${order.retroactivo ? '<br><small>' + escapeHtml('Retroactivo · venta ' + order.fechaVenta + ' · capturó ' + order.registradoPor + ' (' + order.rolRegistro + ') · ' + order.registradoEn) + '</small>' : ''}</td>
           <td>${escapeHtml(order.telefono || '-')}</td>
           <td>${escapeHtml(order.direccion || '-')}</td>
           <td>${escapeHtml(order.tipoEntrega || '-')}</td>
