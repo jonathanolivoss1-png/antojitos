@@ -1141,6 +1141,19 @@ async function resetSequence(queryable, tableName) {
   const columns = await tableColumns(queryable, tableName);
   if (!columns.includes('id')) return;
 
+  // Archived orders reserve their original IDs even when the active table is empty.
+  if (tableName === 'pedidos') {
+    await queryable.query(`
+      WITH bounds AS (
+        SELECT GREATEST(MAX(id), (SELECT MAX(origen_pedido_id) FROM pedidos_archivados)) AS highest
+        FROM pedidos
+      )
+      SELECT setval(pg_get_serial_sequence('pedidos', 'id'), COALESCE(highest, 1), highest IS NOT NULL)
+      FROM bounds
+    `);
+    return;
+  }
+ 
   await queryable.query(
     `
       SELECT setval(
